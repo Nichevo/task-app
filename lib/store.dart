@@ -315,6 +315,7 @@ class AppStore extends ChangeNotifier {
       if (step == null || step.done) continue;
       step.done = true;
       _stepTicked(data.task(taskId)!, step);
+      _timingsAfterTick(data.task(taskId)!);
       changed(task: data.task(taskId));
       any = true;
     }
@@ -1223,6 +1224,7 @@ class AppStore extends ChangeNotifier {
       for (final s in other.steps.where((s) => s.taskId == t.id && !s.done)) {
         s.done = true;
         _stepTicked(other, s);
+        _timingsAfterTick(other);
         other.touch();
       }
     }
@@ -1234,9 +1236,13 @@ class AppStore extends ChangeNotifier {
         _move(next, data.stages.first, MoveHow.repeat, at: now, locate: false);
         if (next.stepsOnBoard) _stepsOn(next, MoveHow.repeat, at: now);
       }
+      // Item 116: moved to other days of the week, a step can land on a weekend.
+      if (next != null) keepStepOrder(next);
       if (next != null) data.active.insert(index.clamp(0, data.active.length), next);
     }
     changed(task: t, order: true);
+    // Item 116: finished early, what comes after it can start sooner.
+    if (data.active.any((f) => f.gantt && f.afterIds.contains(t.id))) keepTaskTimings();
     // Only when ticked off just now: a tick made earlier on a widget or notification and picked
     // up later would get the wrong place.
     if (at == null || DateTime.now().difference(at).inMinutes < 2) _locate([t], done: true);
@@ -1255,20 +1261,44 @@ class AppStore extends ChangeNotifier {
     changed(task: t);
   }
 
+  /// Item 116: whether [t] still comes round after this time (false on the last of a series that
+  /// ends, which can only be ticked off or deleted).
+  bool canSkip(Task t, {DateTime? at}) {
+    final r = t.repeat;
+    return r != null && r.allows(r.nextDue(due: t.dueAt, completedAt: at ?? DateTime.now()));
+  }
+
   /// Moves a repeating task on to its next due date without ticking it off: same task, checklist
   /// unticked, snooze cleared. The skip is recorded for the statistics. Returns how to undo it.
+  /// Does nothing on the last round of a series that ends (see [canSkip]).
   VoidCallback skip(Task t, {DateTime? at}) {
     final now = at ?? DateTime.now();
+    if (!canSkip(t, at: now)) return () {};
     final oldDue = t.dueAt, oldSnooze = t.snoozedUntil;
     final oldSteps = {for (final st in t.steps) st.id: st.done};
     final oldMoves = {for (final st in t.steps) st.id: st.moves.length};
     final record = SkipRecord(taskId: t.id, series: t.series, at: now, due: oldDue, missed: missedCycles(t, now));
     data.skips[record.key] = record;
     final oldRepeat = t.repeat;
-    t.dueAt = t.repeat!.nextDue(due: oldDue, completedAt: now);
+    final (nextDue, rule) = t.repeat!.next(due: oldDue, completedAt: now);
+    t.dueAt = nextDue;
     // Item 114 F: a skipped time counts towards "after N times".
-    final left = t.repeat!.left;
-    if (left != null) t.repeat = t.repeat!.copyWith(left: left > 0 ? left - 1 : 0);
+    t.repeat = rule.left == null ? rule : rule.copyWith(left: rule.left! - 1);
+    // Item 116: its start, dated steps and planned times move along, as they do on a new repeat.
+    final oldStart = t.startAt;
+    final oldDates = {for (final st in t.steps) st: (st.startAt, st.dueAt)};
+    final oldTimes = {for (final sl in t.slots) sl: sl.start};
+    if (oldDue != null) {
+      final shift = shiftBetween(oldDue, nextDue);
+      if (oldStart != null) t.startAt = shift(oldStart);
+      for (final st in t.steps) {
+        if (st.startAt != null) st.startAt = shift(st.startAt!);
+        if (st.dueAt != null) st.dueAt = shift(st.dueAt!);
+      }
+      for (final sl in t.slots.where((sl) => sl.doneAt == null)) {
+        sl.start = shift(sl.start);
+      }
+    }
     t.snoozedUntil = null;
     final first = data.stages.firstOrNull;
     for (final st in t.steps) {
@@ -1283,6 +1313,12 @@ class AppStore extends ChangeNotifier {
       data.skips.remove(record.key);
       t.repeat = oldRepeat;
       t.dueAt = oldDue;
+      t.startAt = oldStart;
+      oldDates.forEach((st, d) {
+        st.startAt = d.$1;
+        st.dueAt = d.$2;
+      });
+      oldTimes.forEach((sl, at) => sl.start = at);
       t.snoozedUntil = oldSnooze;
       for (final st in t.steps) {
         st.done = oldSteps[st.id] ?? st.done;
@@ -1636,6 +1672,7 @@ class AppStore extends ChangeNotifier {
       if (!step.done) {
         step.done = true;
         _stepTicked(t, step);
+        _timingsAfterTick(t);
       }
       if (!t.worked.contains(dayKey(now))) setWorked(t, now, true);
       changed(task: t);
@@ -1662,6 +1699,7 @@ class AppStore extends ChangeNotifier {
     if (step != null && step.done) {
       step.done = false;
       _stepTicked(t, step);
+      _timingsAfterTick(t);
     }
     changed(task: t);
   }
@@ -1988,6 +2026,11 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Item 116: what comes after something ticked (or unticked) moves to where its timing says.
+  void _timingsAfterTick(Task t) {
+    if (data.helperOn(Helper.criticalPath)) applyStepTimings(t, data);
+  }
+
   /// Item 106: ticks the open steps linked to [s] (in any open task), and the steps linked to
   /// those in turn. Unticking [s] leaves them ticked, as a linked task does.
   void _tickLinkedSteps(TaskStep s) {
@@ -1996,6 +2039,7 @@ class AppStore extends ChangeNotifier {
         st.done = true;
         x.touch();
         _stepTicked(x, st);
+        _timingsAfterTick(x);
       }
     }
   }
@@ -2752,13 +2796,17 @@ class AppStore extends ChangeNotifier {
   void saveSmartList(SmartList l) {
     final all = data.smartLists;
     final i = all.indexWhere((x) => x.id == l.id);
+    l.at = DateTime.now().toUtc().toIso8601String();
     i < 0 ? all.add(l) : all[i] = l;
+    data.deleted.remove(l.id);
     data.smartLists = all;
     changed(settings: true);
   }
 
   void deleteSmartList(String id) {
     data.smartLists = [for (final l in data.smartLists) if (l.id != id) l];
+    // So another device that still has it doesn't bring it back.
+    data.deleted[id] = DateTime.now().toUtc();
     if (smartListId == id) smartListId = null;
     changed(settings: true);
     saveDeviceSettings();
@@ -2819,6 +2867,7 @@ class AppStore extends ChangeNotifier {
     data.done.remove(t.id);
     data.active.insert((index ?? data.active.length).clamp(0, data.active.length), t);
     changed(task: t, order: true);
+    if (data.active.any((f) => f.gantt && f.afterIds.contains(t.id))) keepTaskTimings();
   }
 
   void delete(Task t) {
@@ -2890,6 +2939,7 @@ class AppStore extends ChangeNotifier {
   bool toggleStep(Task t, TaskStep s) {
     s.done = !s.done;
     _stepTicked(t, s);
+    _timingsAfterTick(t);
     changed(task: t);
     return s.done && t.steps.every((x) => x.done);
   }
@@ -3142,14 +3192,17 @@ class AppStore extends ChangeNotifier {
 
   /// Item 114 D: Plan back from the due date: gives each open step of [t] the start in [starts]
   /// (by step id) and its days of work in [days], keeping a due date's time.
-  void setStepDates(Task t, Map<String, DateTime> starts, Map<String, int> days) {
+  /// [timing] is what they keep to from then on (item 116), so the next change leaves them there.
+  void setStepDates(Task t, Map<String, DateTime> starts, Map<String, int> days, {Timing? timing}) {
     final weekends = weekendsFor(t, data);
     for (final s in t.steps) {
       final start = starts[s.id];
       if (s.done || start == null) continue;
       s.startAt = dayOf(start);
-      s.takesDays = days[s.id] ?? s.takesDays ?? 1;
-      s.takesMinutes = null;
+      final takes = days[s.id] ?? s.takesDays ?? 1;
+      if (takes != s.takesDays) s.takesMinutes = null;
+      s.takesDays = takes;
+      if (timing != null && data.helperOn(Helper.criticalPath)) s.timing = timing.id;
       final due = s.dueAt;
       if (due != null) {
         final end = workEnd(start, s.takesDays!, weekends: weekends);
@@ -3330,7 +3383,9 @@ class AppStore extends ChangeNotifier {
   void applyTemplate(Task t, ChecklistTemplate tpl) {
     if (data.helperOn(Helper.projectTemplates) && tpl.project) {
       // Item 114 F: timed steps, dated from the task's due date when it has one.
-      t.steps.addAll(_templateSteps(tpl, t.dueAt, weekendsFor(t, data)));
+      final added = _templateSteps(tpl, t.dueAt);
+      t.steps.addAll(added);
+      fitStepsBack(t, added, data);
       if (t.dueAt != null && !t.gantt) setOnGantt(t, true);
       keepStepOrder(t);
     } else {
@@ -3341,7 +3396,7 @@ class AppStore extends ChangeNotifier {
 
   /// Item 114 F: the steps of [tpl] as new steps, each [TemplateStep.offset] days from [date]
   /// (undated without one), with their lengths and links.
-  List<TaskStep> _templateSteps(ChecklistTemplate tpl, DateTime? date, bool weekends) {
+  List<TaskStep> _templateSteps(ChecklistTemplate tpl, DateTime? date) {
     final specs = tpl.stepSpecs;
     final out = [for (final sp in specs) TaskStep.create(sp.title)];
     for (var i = 0; i < specs.length; i++) {
@@ -3371,7 +3426,9 @@ class AppStore extends ChangeNotifier {
   Task newFromTemplate(ChecklistTemplate tpl, {required String title, DateTime? date}) {
     final due = date == null ? null : DateTime(date.year, date.month, date.day, date.hour == 0 && date.minute == 0 ? 17 : date.hour, date.minute);
     final t = addTask(title, due: due, categoryId: data.category(tpl.categoryId) == null ? null : tpl.categoryId, tags: tpl.tags);
-    t.steps.addAll(_templateSteps(tpl, due, weekendsFor(t, data)));
+    final added = _templateSteps(tpl, due);
+    t.steps.addAll(added);
+    fitStepsBack(t, added, data);
     if (due != null && tpl.project) setOnGantt(t, true);
     keepStepOrder(t);
     changed(task: t);

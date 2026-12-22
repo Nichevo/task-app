@@ -291,7 +291,7 @@ void main() {
       ..startAt = DateTime(2026, 11, 9)
       ..takesDays = 5
       ..repeat = const Repeat(unit: RepeatUnit.month);
-    final next = s.complete(t)!;
+    final next = s.complete(t, at: DateTime(2026, 11, 13, 16))!;
     expect(next.gantt, isTrue);
     expect(next.takesDays, 5);
     expect(next.startAt, DateTime(2026, 12, 9));

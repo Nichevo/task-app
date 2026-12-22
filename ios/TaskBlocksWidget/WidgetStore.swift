@@ -592,11 +592,20 @@ enum W {
 
 /** Today's events from the iPad's calendars, once the app has been allowed to read them. */
 enum Events {
+  /** Item 116: the calendars chosen in Settings, or nil for all of them (also when none of the
+      chosen ones, which sync between devices, is on this iPad). */
+  static func calendars(_ store: EKEventStore) -> [EKCalendar]? {
+    let chosen = Set((Snapshot.defaults?.string(forKey: "widget_calendars") ?? "").split(separator: "\n").map(String.init))
+    if chosen.isEmpty { return nil }
+    let here = store.calendars(for: .event).filter { chosen.contains($0.calendarIdentifier) }
+    return here.isEmpty ? nil : here
+  }
+
   static func today(_ now: Date) -> [(id: String, title: String, start: Date, end: Date, allDay: Bool)] {
     guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
     let store = EKEventStore()
     let start = Calendar.current.startOfDay(for: now)
-    let pred = store.predicateForEvents(withStart: start, end: start.addingTimeInterval(W.day), calendars: nil)
+    let pred = store.predicateForEvents(withStart: start, end: start.addingTimeInterval(W.day), calendars: calendars(store))
     return store.events(matching: pred).map {
       ($0.eventIdentifier ?? UUID().uuidString, $0.title ?? "(No title)", $0.startDate, $0.endDate, $0.isAllDay)
     }
@@ -606,7 +615,7 @@ enum Events {
   static func between(_ from: Date, _ to: Date) -> [(id: String, title: String, start: Date, end: Date, allDay: Bool)] {
     guard EKEventStore.authorizationStatus(for: .event) == .fullAccess, to > from else { return [] }
     let store = EKEventStore()
-    let pred = store.predicateForEvents(withStart: from, end: to, calendars: nil)
+    let pred = store.predicateForEvents(withStart: from, end: to, calendars: calendars(store))
     return store.events(matching: pred).map {
       ($0.eventIdentifier ?? UUID().uuidString, $0.title ?? "(No title)", $0.startDate, $0.endDate, $0.isAllDay)
     }

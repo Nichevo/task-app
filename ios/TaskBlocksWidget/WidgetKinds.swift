@@ -1517,9 +1517,7 @@ struct WeekModel {
   init(_ snap: Snapshot, now: Date) {
     let w = snap.week
     let today = W.key(now)
-    let start = Calendar.current.startOfDay(for: now)
-    days = (w["days"] as? [String]) ?? []
-    if days.isEmpty { days = (0..<7).map { W.key(start.addingTimeInterval(Double($0) * W.day + 3600 * 12)) } }
+    days = WeekKit.days(monday: (w["shown"] as? String) == "monday", noWeekend: (w["noWeekend"] as? Bool) ?? false, now: now)
     for o in (w["items"] as? [[String: Any]]) ?? [] {
       let kind = (o["kind"] as? String) ?? ""
       let id = (o["id"] as? String) ?? ""
@@ -1532,7 +1530,7 @@ struct WeekModel {
       var day = sent
       // Overdue things stay on today when the day changes before the app is opened.
       if day < today && (kind == "task" || kind == "step") { day = today }
-      if day < today && !days.contains(day) { continue }
+      if !days.contains(day) && !(day == today && kind != "meet") { continue }
       items.append(
         WeekItem(
           day: day, id: id, step: step, title: (o["title"] as? String) ?? "", task: o["task"] as? String,
@@ -1583,6 +1581,18 @@ enum WeekKit {
   }
 
   static func ink(_ level: Int) -> Color { level >= 3 ? .white : Color.black.opacity(0.85) }
+
+  /** Item 116: the days to show at [now], not when the app last shared its data: the next 7 or
+      this Monday to Sunday, with or without the weekend (weekDays in lib/week_widgets.dart). */
+  static func days(monday: Bool, noWeekend: Bool, now: Date) -> [String] {
+    let c = cal
+    func weekday(_ d: Date) -> Int { (c.component(.weekday, from: d) + 5) % 7 }
+    var first = c.startOfDay(for: now)
+    if monday { first = c.date(byAdding: .day, value: -weekday(first), to: first) ?? first }
+    return (0..<7).compactMap { c.date(byAdding: .day, value: $0, to: first) }
+      .filter { !(noWeekend && weekday($0) >= 5) }
+      .map { W.key($0) }
+  }
 
   static func date(_ v: Any?) -> Date? { (v as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } }
 

@@ -9,10 +9,9 @@ import 'day_plan.dart' show layoutDay;
 import 'focus_timer.dart';
 import 'gantt.dart';
 import 'habits.dart';
-import 'auto_plan.dart' show whatNow;
+import 'auto_plan.dart' show rankPicks;
 import 'day_plan.dart' show describeLength;
 import 'models.dart';
-import 'widgets/task_colors.dart' show ageColor;
 import 'modes.dart';
 import 'stats.dart';
 import 'week_widgets.dart' show weekWidgetData;
@@ -97,6 +96,8 @@ class HomeWidgets {
     if (json == _lastJson) return;
     try {
       await HomeWidget.saveWidgetData<String>('widget_data', json);
+      // Item 116: the calendars chosen in Settings, for the widgets that show their events.
+      await HomeWidget.saveWidgetData<String>('widget_calendars', data.eventCalendars.join('\n'));
       _lastJson = json;
       if (Platform.isIOS) {
         for (final k in _iosKinds) {
@@ -114,23 +115,24 @@ class HomeWidgets {
 
   /// What the widgets are given (read by WidgetData.kt). Snoozed tasks are marked `snoozed` with
   /// `snoozedUntil`: list widgets hide them until then, board widgets count them like the board does.
-  /// Item 114 C: what the Do now widget shows.
+  /// Item 114 C: what the Do now widget chooses from, best first. Item 116: from `min` and `score`
+  /// here and the plan, meetings and calendar, the widget works out the free time, what fits it, a
+  /// meeting that is on and what is planned now itself each time it draws (DoNowWidget.kt),
+  /// leaving out what the focus mode of that moment hides.
   static Map<String, dynamic> doNowData(AppData data, DateTime now) {
-    final a = whatNow(data, now);
     return {
-      'head': a.freeMinutes == null ? 'Do now' : 'Do now · ${describeLength(a.freeMinutes!)} free',
       'picks': [
-        for (final p in a.picks)
+        for (final p in rankPicks(data, now).take(40))
           {
+            'min': p.minutes,
+            'score': p.score,
             'id': p.task.id,
             if (p.step != null) 'step': p.step!.id,
             'title': p.task.title,
-            'meta': [
-              if (p.step != null) p.step!.title,
-              describeLength(p.minutes),
-              ...p.why.take(2),
-            ].join(' · '),
-            'color': ageColor(p.task, data.hoursToRed, byDue: data.colourByDue, now: now).toARGB32(),
+            'len': describeLength(p.minutes),
+            if (p.step != null) 'stepTitle': p.step!.title,
+            // When it's due the widget says itself, so it stays right the next day.
+            'why': [for (final w in p.why) if (!w.startsWith('Due ') && w != 'Overdue') w].take(2).toList(),
           },
       ],
     };
@@ -157,6 +159,8 @@ class HomeWidgets {
       // Item 115: the week and month widgets with two clocks.
       'week': weekWidgetData(data, now),
       'today': dayKey(now),
+      // Item 116: also here, so choosing others redraws the widgets.
+      'calendars': data.eventCalendars.toList(),
       'hoursToRed': data.hoursToRed,
       'colourByDue': data.colourByDue,
       'categories': [for (final c in data.categories) {'id': c.id, 'name': c.name}],
@@ -336,7 +340,7 @@ class HomeWidgets {
   /// says more of the task's own time is planned after it, so ticking it counts as worked on
   /// that day rather than ticking the task off (as on the Day plan).
   static List<Map<String, Object?>> dayPlanRows(AppData data, DateTime now) {
-    final from = DateTime(now.year, now.month, now.day), to = from.add(const Duration(days: 7));
+    final from = DateTime(now.year, now.month, now.day), to = DateTime(now.year, now.month, now.day + 7);
     final rows = <(DateTime, Map<String, Object?>)>[];
     for (final t in data.active) {
       if (t.habit) continue;
@@ -370,7 +374,7 @@ class HomeWidgets {
     final from = DateTime(now.year, now.month, now.day);
     return [
       for (var i = 0; i < 7; i++)
-        for (final f in layoutDay(data, from.add(Duration(days: i))).free)
+        for (final f in layoutDay(data, DateTime(from.year, from.month, from.day + i)).free)
           [f.start.millisecondsSinceEpoch, f.end.millisecondsSinceEpoch],
     ];
   }

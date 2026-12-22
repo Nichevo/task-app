@@ -107,7 +107,8 @@ void main() {
       expect(t.dueAt, DateTime(2027, 3, 13, 17));
       expect(t.gantt, isTrue);
       expect(t.steps.map((x) => x.title), ['Check passport', 'Book flights', 'Book hotel', 'Pack']);
-      expect(t.steps[0].startAt, DateTime(2027, 1, 16));
+      // 56 days before is a Saturday: done by the working day before.
+      expect(t.steps[0].startAt, DateTime(2027, 1, 15));
       expect(t.steps[1].takesMinutes, 60);
       expect(t.steps[2].afterIds, [t.steps[1].id]);
       expect(t.steps[3].startAt, DateTime(2027, 3, 12));

@@ -202,6 +202,8 @@ class _RepeatDialogState extends State<RepeatDialog> {
               skipWeekends: skipWeekends,
               until: ends == 'until' ? until : null,
               left: ends == 'times' ? times - 1 : null,
+              planned: widget.initial?.planned,
+              monthDay: widget.initial?.monthDay,
             ),
           ),
           child: const Text('Save'),

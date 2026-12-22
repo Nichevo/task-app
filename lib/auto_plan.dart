@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'day_plan.dart';
 import 'estimates.dart';
-import 'gantt.dart' show stepsBefore;
+import 'gantt.dart' show daysBetween, stepsBefore;
 import 'models.dart';
 import 'native.dart' show CalendarEvent;
 import 'widgets/task_colors.dart' show ageProgress;
@@ -43,11 +43,17 @@ class PlannedPick {
 
 DateTime _d(DateTime t) => DateTime(t.year, t.month, t.day);
 
-/// The next open step of [t] that isn't waiting for another open step; null when it has none.
-TaskStep? nextStep(Task t) {
+/// Item 116: whether [stageId] is the board's Blocked column.
+bool isBlockedStage(AppData data, String? stageId) =>
+    stageId != null && (stageId == 'blocked' || data.stage(stageId)?.name.trim().toLowerCase() == 'blocked');
+
+/// The next open step of [t] that isn't waiting for another open step, nor in the board's
+/// Blocked column ([data]); null when it has none.
+TaskStep? nextStep(Task t, [AppData? data]) {
   for (final s in t.steps) {
     if (s.done) continue;
     if (stepsBefore(t, s).any((b) => !b.done)) continue;
+    if (data != null && s.placed && t.boardSteps.contains(s) && isBlockedStage(data, s.stageId)) continue;
     return s;
   }
   return null;
@@ -59,9 +65,9 @@ TaskStep? nextStep(Task t) {
   final why = <String>[];
   final due = t.dueAt;
   if (due != null) {
-    final days = _d(due).difference(_d(now)).inDays;
+    final days = daysBetween(now, due);
     if (due.isBefore(now)) {
-      score += 100 + min(30, now.difference(due).inDays * 3);
+      score += 100 + min(30, -days * 3);
       why.add('Overdue');
     } else if (days == 0) {
       score += 80;
@@ -99,24 +105,27 @@ TaskStep? nextStep(Task t) {
 }
 
 /// The length to give [t] (or [step]), allowing for how far off estimates usually are.
-int pickMinutes(AppData data, Task t, TaskStep? step, DateTime now) {
+int pickMinutes(AppData data, Task t, TaskStep? step, DateTime now, {double Function(String? categoryId)? factors}) {
   final base = planLength(data, t, step);
-  final f = estimateFactor(data, t.categoryId, now);
+  final f = (factors ?? estimateFactors(data, now))(t.categoryId);
   final snap = max(5, data.dayPlan.snap);
   return max(snap, ((base * f) / snap).round() * snap);
 }
 
 /// Every open task worth suggesting (by [score]); a task with steps is suggested as its next
-/// open step. [hidden] says which tasks to leave out (a focus mode, the Day plan's chips).
+/// open step. Left out: what can't be done now (waiting on someone, or in the Blocked column,
+/// item 116). [hidden] says which tasks to leave out (a focus mode, the Day plan's chips).
 List<Pick> rankPicks(AppData data, DateTime now, {bool Function(Task t)? hidden}) {
   final out = <Pick>[];
+  final factors = estimateFactors(data, now);
   for (final t in data.active) {
     if (t.habit || t.isSnoozed(now) || data.isLocked(t) || (hidden?.call(t) ?? false)) continue;
-    if (t.matrixBox == MatrixBox.delegate.id && (t.waitingOn?.isNotEmpty ?? false)) continue;
-    final step = t.steps.isEmpty ? null : nextStep(t);
+    if (t.waitingOn?.trim().isNotEmpty ?? false) continue;
+    if (t.kanban && isBlockedStage(data, t.stageId)) continue;
+    final step = t.steps.isEmpty ? null : nextStep(t, data);
     if (t.steps.isNotEmpty && step == null && t.steps.any((s) => !s.done)) continue;
     final (score, why) = scoreTask(data, t, now);
-    out.add(Pick(t, step, pickMinutes(data, t, step, now), score, why));
+    out.add(Pick(t, step, pickMinutes(data, t, step, now, factors: factors), score, why));
   }
   out.sort((a, b) => b.score.compareTo(a.score));
   return out;
@@ -142,8 +151,10 @@ extension PlanPrefs on AppData {
 /// Item 114 C: fills [day]'s free working time with the most important open tasks and steps,
 /// best first, each in the first free stretch it fits. Leaves [AppData.planLeaveFree] of the
 /// free time free and keeps lunch. [attempt] > 0 tries a different mix (Try again). Nothing is
-/// saved: the caller plans the result.
-List<PlannedPick> planDay(AppData data, DateTime day, {DateTime? now, List<CalendarEvent> events = const [], int attempt = 0}) {
+/// saved: the caller plans the result. [tooLong] is given the picks that no free stretch of the
+/// day is long enough for (item 116).
+List<PlannedPick> planDay(AppData data, DateTime day,
+    {DateTime? now, List<CalendarEvent> events = const [], int attempt = 0, List<Pick>? tooLong}) {
   now ??= DateTime.now();
   final layout = layoutDay(data, day, events: events);
   final snap = max(5, data.dayPlan.snap);
@@ -172,6 +183,7 @@ List<PlannedPick> planDay(AppData data, DateTime day, {DateTime? now, List<Calen
   }
   final total = free.fold(0, (a, x) => a + x.$2.difference(x.$1).inMinutes);
   var budget = (total * (1 - data.planLeaveFree)).round();
+  final longest = free.fold(0, (a, x) => max(a, x.$2.difference(x.$1).inMinutes));
   // Already planned on this day: not again.
   final planned = {
     for (final b in layout.all) '${b.task.id}/${b.step?.id ?? ''}',
@@ -188,6 +200,8 @@ List<PlannedPick> planDay(AppData data, DateTime day, {DateTime? now, List<Calen
         .map((x) => x.$1)
         .toList();
   }
+  // Said even when the day is full before their turn; on a day without free time everything is.
+  if (longest > 0) tooLong?.addAll(picks.where((p) => p.minutes > longest));
   final out = <PlannedPick>[];
   for (final p in picks) {
     if (budget < snap) break;
@@ -211,7 +225,7 @@ extension<T> on List<T> {
 
 /// Item 114 C: what fits now.
 class NowAdvice {
-  NowAdvice(this.picks, {this.freeMinutes, this.until, this.planned = false});
+  NowAdvice(this.picks, {this.freeMinutes, this.until, this.planned = false, this.busyWith, this.busyUntil});
 
   /// Best first; empty when there is nothing to suggest.
   final List<Pick> picks;
@@ -224,6 +238,11 @@ class NowAdvice {
 
   /// The first pick is planned for now on the Day plan.
   final bool planned;
+
+  /// Item 116: the meeting or event on now and when it ends; the picks (and [freeMinutes]) are
+  /// then for after it.
+  final String? busyWith;
+  final DateTime? busyUntil;
 }
 
 /// Item 114 C: one thing to do now (and a few more), from the time to the next fixed thing
@@ -234,15 +253,27 @@ NowAdvice whatNow(AppData data, DateTime now, {List<CalendarEvent> events = cons
   final current = layout.all
       .where((b) => !b.done && !b.start.isAfter(now) && b.end.isAfter(now) && !b.shared)
       .firstOrNull;
+  // Item 116: in a meeting (or several, one after the other): what to do once it's over.
+  String? busyWith;
+  var from = now;
+  for (var again = true; again;) {
+    again = false;
+    for (final e in layout.events) {
+      if (e.start.isAfter(from) || !e.end.isAfter(from)) continue;
+      busyWith ??= e.event.title;
+      from = e.end;
+      again = true;
+    }
+  }
   // The next fixed thing: a block, a work meeting or a phone event starting later today.
   final starts = <(DateTime, String)>[
     for (final b in layout.all)
-      if (!b.done && b.start.isAfter(now) && !identical(b, current)) (b.start, b.step?.title ?? b.task.title),
+      if (!b.done && !b.start.isBefore(from) && b.start.isAfter(now) && !identical(b, current)) (b.start, b.step?.title ?? b.task.title),
     for (final e in layout.events)
-      if (e.start.isAfter(now)) (e.start, e.event.title),
+      if (e.start.isAfter(from)) (e.start, e.event.title),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   final next = starts.firstOrNull;
-  final free = next?.$1.difference(now).inMinutes;
+  final free = next?.$1.difference(from).inMinutes;
   final picks = <Pick>[];
   for (final p in rankPicks(data, now, hidden: (t) => !data.inMode(t))) {
     var score = p.score;
@@ -277,5 +308,10 @@ NowAdvice whatNow(AppData data, DateTime now, {List<CalendarEvent> events = cons
     picks.removeWhere((p) => identical(p.task, t) && p.step == step);
     picks.insert(0, Pick(t, step, current.end.difference(now).inMinutes, double.infinity, ['Planned now']));
   }
-  return NowAdvice(picks.take(4).toList(), freeMinutes: free, until: next?.$2, planned: current != null);
+  return NowAdvice(picks.take(4).toList(),
+      freeMinutes: free,
+      until: next?.$2,
+      planned: current != null,
+      busyWith: busyWith,
+      busyUntil: busyWith == null ? null : from);
 }

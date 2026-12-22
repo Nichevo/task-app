@@ -9,6 +9,15 @@ class Release {
 }
 
 const releases = [
+  Release('1.13.10', 'December 2026', [
+    'Fixed, Gantt chart: changing one task could move another task\'s due date, even into the past. A due date you set now stays, unless something before it is moved later and the chart is set to push what follows. Dates that were already moved by this can\'t be put back by the app, so glance over the due dates of linked tasks once.',
+    'Fixed, repeats: "the 31st" and dates moved off a weekend go back to their own day the next month instead of drifting. The next round keeps its steps\' dates, lengths, links and timing, and skipping moves them along too. Skip is no longer offered on the last round of a series that ends.',
+    'Fixed, plans: short steps that follow each other share a day, so a template no longer finishes days late. Plan back keeps the latest starts you picked, and ticking something off early brings what comes after it forward.',
+    'Fixed, sync: a list saved on one device is no longer lost when another device changes a different setting, and neither is how long a task really took.',
+    'Fixed, Plan my day and What should I do now: tasks that wait on someone or sit in Blocked are left out, a meeting that is on now counts, and you are told when a task is too long for any free stretch. Planning Monday from the weekly review waits for your calendar, and suggestions you don\'t keep go when you leave the Day plan.',
+    'Fixed, widgets: the week widgets move on to the new day, and Do now keeps its free time and suggestions up to date, without opening the app. Both show only the calendars you picked in Settings.',
+    'Fixed: steps from the AI keep the right order when one comes back blank, and "tomorrow" and "in 3 days" are right around a clock change.',
+  ]),
   Release('1.13.9', 'November 2026', [
     'Fixed: the new week widgets said "Can\'t load widget" on Android.',
   ]),

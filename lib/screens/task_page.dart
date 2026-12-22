@@ -910,7 +910,10 @@ class _TaskPageState extends State<TaskPage> {
           ListTile(
             leading: const Icon(Icons.skip_next),
             title: const Text('Skip this time'),
-            subtitle: const Text('Move it to the next date without ticking it off'),
+            subtitle: Text(widget.store.canSkip(task)
+                ? 'Move it to the next date without ticking it off'
+                : 'This is the last time it repeats'),
+            enabled: widget.store.canSkip(task),
             onTap: _skip,
           ),
         // 1.12.5: where it happens, and the driving either side.

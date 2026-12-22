@@ -467,7 +467,7 @@ DayLayout layoutDay(AppData data, DateTime day, {List<CalendarEvent> events = co
 /// [day]'s events from [events]: the timed ones as blocks, and the all-day ones. None when
 /// Settings turn events off.
 (List<EventBlock>, List<CalendarEvent>) eventsOn(AppData data, DateTime day, List<CalendarEvent> events) {
-  final d0 = DateTime(day.year, day.month, day.day), d1 = d0.add(const Duration(days: 1));
+  final d0 = DateTime(day.year, day.month, day.day), d1 = DateTime(day.year, day.month, day.day + 1);
   final timed = <EventBlock>[], allDay = <CalendarEvent>[];
   // Item 111: work meetings from photos show whatever the phone calendar setting, except one
   // linked to a task: the task's planned time stands for it.

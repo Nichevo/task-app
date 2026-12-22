@@ -40,7 +40,7 @@ class _PlanBackPageState extends State<PlanBackPage> {
   CpResult _plan() {
     final items = stepItems(t, store.data, undated: true);
     final weekends = weekendsFor(t, store.data);
-    return criticalPath(items, weekends: weekends, from: _today, anchor: _finish);
+    return criticalPath(items, weekends: weekends, from: _today, anchor: _finish, dayMinutes: workdayMinutes(store.data));
   }
 
   @override
@@ -142,7 +142,8 @@ class _PlanBackPageState extends State<PlanBackPage> {
                 ? null
                 : () {
                     if (t.dueAt == null || dayOf(t.dueAt!) != dayOf(_finish)) t.dueAt = _finish;
-                    store.setStepDates(t, {for (final n in open) n.item.id: startOf(n)}, {for (final n in open) n.item.id: n.item.days});
+                    store.setStepDates(t, {for (final n in open) n.item.id: startOf(n)}, {for (final n in open) n.item.id: n.item.days},
+                        timing: _latest ? Timing.alap : Timing.asap);
                     Navigator.pop(context, true);
                   },
             child: const Text('Set these dates'),
