@@ -155,16 +155,81 @@ TaskStep? stepById(Task t, String id) => t.steps.where((s) => s.id == id).firstO
 /// The steps [s] comes after that still exist.
 List<TaskStep> stepsBefore(Task t, TaskStep s) => [for (final id in s.afterIds) ?stepById(t, id)];
 
+/// Item 116: the minutes [s] takes when that is part of one day, so steps that come after each
+/// other can share a day. Null for a step without a length or of whole days.
+int? partDay(TaskStep s, AppData data) =>
+    s.takesDays != 1 ? null : takesHours(1, s.takesMinutes, data);
+
+DateTime? _stepEnd(Task t, TaskStep s, AppData data) =>
+    s.done && s.doneAt != null ? dayOf(s.doneAt!) : stepBar(t, s, data)?.end;
+
+/// Minutes gone of the day [s] (a part-day step) ends on: its own and those of the part-day
+/// steps before it on the same day.
+int _usedBy(Task t, TaskStep s, AppData data, Set<String> seen) {
+  final mine = partDay(s, data) ?? workdayMinutes(data);
+  final day = stepBar(t, s, data)?.start;
+  if (s.done || day == null || !seen.add(s.id)) return mine;
+  var before = 0;
+  for (final p in stepsBefore(t, s)) {
+    if (partDay(p, data) == null || p.done || _stepEnd(t, p, data) != day) continue;
+    before = max(before, _usedBy(t, p, data, {...seen}));
+  }
+  return before + mine;
+}
+
+/// Minutes needed on the day [s] (a part-day step) starts on: its own and those of the part-day
+/// steps after it on the same day.
+int _neededBy(Task t, TaskStep s, AppData data, Set<String> seen) {
+  final mine = partDay(s, data) ?? workdayMinutes(data);
+  final day = stepBar(t, s, data)?.end;
+  if (day == null || !seen.add(s.id)) return mine;
+  var after = 0;
+  for (final f in t.steps) {
+    if (f.done || !f.afterIds.contains(s.id) || partDay(f, data) == null || stepBar(t, f, data)?.start != day) continue;
+    after = max(after, _neededBy(t, f, data, {...seen}));
+  }
+  return mine + after;
+}
+
 /// The day after the latest end of the steps [s] comes after (a ticked one ends the day it was
-/// ticked). Null when it comes after nothing with dates.
+/// ticked), or that same day when they take a few hours each and still fit in it (item 116).
+/// Null when it comes after nothing with dates.
 DateTime? stepEarliestStart(Task t, TaskStep s, AppData data) {
   DateTime? latest;
   for (final p in stepsBefore(t, s)) {
-    final end = p.done && p.doneAt != null ? dayOf(p.doneAt!) : stepBar(t, p, data)?.end;
+    final end = _stepEnd(t, p, data);
     if (end == null) continue;
     if (latest == null || end.isAfter(latest)) latest = end;
   }
-  return latest == null ? null : addDays(latest, 1);
+  if (latest == null) return null;
+  final mine = partDay(s, data);
+  if (mine == null) return addDays(latest, 1);
+  var used = 0;
+  for (final p in stepsBefore(t, s)) {
+    if (_stepEnd(t, p, data) != latest) continue;
+    if (partDay(p, data) == null) return addDays(latest, 1);
+    used = max(used, _usedBy(t, p, data, {s.id}));
+  }
+  return used + mine <= workdayMinutes(data) ? latest : addDays(latest, 1);
+}
+
+/// Item 116: the latest day [s] can end for what comes after it to start when it does: the day
+/// before, or the same day when they take a few hours each and fit. Null when nothing that comes
+/// after it has dates.
+DateTime? stepLatestEnd(Task t, TaskStep s, AppData data) {
+  DateTime? out;
+  final mine = partDay(s, data);
+  for (final f in t.steps) {
+    if (f.done || !f.afterIds.contains(s.id)) continue;
+    final start = stepBar(t, f, data)?.start;
+    if (start == null) continue;
+    final share = mine != null &&
+        partDay(f, data) != null &&
+        mine + _neededBy(t, f, data, {s.id}) <= workdayMinutes(data);
+    final l = share ? start : addDays(start, -1);
+    if (out == null || l.isBefore(out)) out = l;
+  }
+  return out;
 }
 
 /// Whether open step [s] is planned to start before what it comes after ends.

@@ -333,6 +333,9 @@ class Snapshot(
     return if (p == pin) this else Snapshot(root, done, snoozed, steps, moves, workedTicks, p, picked)
   }
 
+  /** Item 116: the same data filtered by the focus mode in force, also when the widgets don't follow it. */
+  fun inForce(): Snapshot = Snapshot(root, done, snoozed, steps, moves, workedTicks, currentMode?.id ?: "all", picked)
+
   /** Item 108: the focus timer's lengths (focus, short, long minutes, long break after), the mode's own when it has them. */
   val focusLengths: IntArray
     get() {
@@ -649,6 +652,16 @@ object WidgetData {
     return cal.timeInMillis
   }
 
+  /**
+   * Item 116: the calendars chosen in Settings (empty = all). The choice syncs between devices, so
+   * when none of them is on this phone all of them count.
+   */
+  fun calendars(c: Context): Set<String> {
+    val chosen = (prefs(c).getString("widget_calendars", null) ?: "").split('\n').filter { it.isNotEmpty() }.toSet()
+    if (chosen.isEmpty()) return chosen
+    return chosen.intersect(CalendarStore.calendars(c).map { it.id }.toSet())
+  }
+
   /** Today's calendar events, when the app has been allowed to read the calendar. */
   fun todayEvents(c: Context): List<WidgetTask> {
     if (c.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
@@ -656,7 +669,7 @@ object WidgetData {
     }
     val from = startOfDay(System.currentTimeMillis())
     return try {
-      CalendarStore.events(c, from, from + DAY, emptySet()).map {
+      CalendarStore.events(c, from, from + DAY, calendars(c)).map {
         WidgetTask("ev:" + it.id, it.title, null, from, it.start, locked = true, star = false, event = true, end = it.end)
       }
     } catch (e: Exception) {

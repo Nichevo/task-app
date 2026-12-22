@@ -1,3 +1,4 @@
+import 'gantt.dart' show addDays, daysBetween;
 import 'models.dart';
 
 /// Numbers for the Statistics page and widgets, worked out from the open tasks and the
@@ -18,7 +19,7 @@ class Stats {
   static DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
   /// Monday of the week containing [d].
-  static DateTime weekOf(DateTime d) => dayOf(d).subtract(Duration(days: d.weekday - 1));
+  static DateTime weekOf(DateTime d) => DateTime(d.year, d.month, d.day - (d.weekday - 1));
 
   int get doneThisWeek => doneSince(weekOf(now)).length;
 
@@ -28,24 +29,24 @@ class Stats {
   int get streak {
     final days = {for (final r in _done) dayOf(r.at)};
     var day = today;
-    if (!days.contains(day)) day = day.subtract(const Duration(days: 1));
+    if (!days.contains(day)) day = addDays(day, -1);
     var n = 0;
     while (days.contains(day)) {
       n++;
-      day = day.subtract(const Duration(days: 1));
+      day = addDays(day, -1);
     }
     return n;
   }
 
   /// Tasks ticked off in each of the last [weeks] weeks, oldest first (last entry = this week).
   List<(DateTime, int)> donePerWeek([int weeks = 12]) {
-    final start = weekOf(now).subtract(Duration(days: 7 * (weeks - 1)));
+    final start = addDays(weekOf(now), -7 * (weeks - 1));
     final counts = List.filled(weeks, 0);
     for (final r in _done) {
-      final i = weekOf(r.at).difference(start).inDays ~/ 7;
+      final i = daysBetween(start, weekOf(r.at)) ~/ 7;
       if (i >= 0 && i < weeks) counts[i]++;
     }
-    return [for (var i = 0; i < weeks; i++) (start.add(Duration(days: 7 * i)), counts[i])];
+    return [for (var i = 0; i < weeks; i++) (addDays(start, 7 * i), counts[i])];
   }
 
   /// Share (0–1) of tasks with a due date that were done before it; null when none.
@@ -70,7 +71,7 @@ class Stats {
   List<int> openTrend([int days = 30]) {
     final result = <int>[];
     for (var i = days - 1; i >= 0; i--) {
-      final end = today.subtract(Duration(days: i - 1)); // start of the next day
+      final end = addDays(today, 1 - i); // start of the next day
       var n = data.active.where((t) => t.createdAt.isBefore(end)).length;
       for (final r in _done) {
         final created = r.at.subtract(Duration(minutes: r.tookMinutes));
@@ -117,10 +118,10 @@ class Stats {
       if (due.isBefore(end)) add(due, false);
       final r = t.repeat;
       if (r == null || r.fromCompletion) continue;
-      var next = r.nextDue(due: due, completedAt: due);
+      var (next, rule) = r.next(due: due, completedAt: due);
       for (var i = 0; i < 40 && next.isBefore(end) && r.allows(next, i + 1); i++) {
         add(next, true);
-        next = r.nextDue(due: next, completedAt: next);
+        (next, rule) = rule.next(due: next, completedAt: next);
       }
     }
     return out;
@@ -207,7 +208,7 @@ class Stats {
       final due = r.due;
       if (due == null) continue;
       late.add(r.lateMinutes!);
-      final days = dayOf(r.at).difference(dayOf(due)).inDays;
+      final days = daysBetween(due, r.at);
       final b = days < -7
           ? 0
           : days < 0
@@ -301,7 +302,7 @@ class Stats {
         if (categoryId == null || (data.category(a.categoryId)?.id ?? '') == categoryId) a,
     ];
     var start = from ?? (items.isEmpty ? today : items.map((a) => a.createdAt).reduce((x, y) => x.isBefore(y) ? x : y));
-    final span = today.difference(dayOf(start)).inDays + 1;
+    final span = daysBetween(start, today) + 1;
     final unit = span <= 31 ? BucketUnit.day : span <= 372 ? BucketUnit.week : BucketUnit.month;
     start = switch (unit) {
       BucketUnit.day => dayOf(start),

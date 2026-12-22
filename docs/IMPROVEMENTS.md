@@ -1908,3 +1908,58 @@ Picked from the 4x2 mock-ups (A, B, G, H, I, J; /mnt/project-files/task-app/widg
 
 - The clock strip (`widget_clock_strip.xml`) used a plain `View` as a spacer, which home screen
   widgets can't draw, so all six showed "Can't load widget". It is now a `FrameLayout`.
+
+### 116: December review fixes (version 1.13.10)
+
+The third whole-app review (22 December 2026, at 1.13.9) found 22 bugs; all are fixed here.
+The enhancements from the same review are not part of it.
+
+Gantt chart and timing (`lib/gantt.dart`, `lib/critical_path.dart`, `lib/store.dart`)
+
+1. Re-timing never moves a due date by itself, never plans before today and leaves a started bar
+   alone (`_startOn`). A step pushed past its due date still takes it along, unless Gantt push is
+   off (item 85). The two tests that failed from December on no longer depend on the date.
+2. Linked steps shorter than a day share it up to the working day's length (`stepEarliestStart`,
+   `stepLatestEnd`, `criticalPath(dayMinutes:)`); templates use `fitStepsBack`.
+3. Plan back saves its dates as "as late as possible", so the next change keeps them.
+4. Ticking (or unticking) a task or step re-times what comes after it (`_timingsAfterTick`).
+
+Repeats (`Repeat`, `Task.nextRepeat` in `lib/models.dart`)
+
+5. `Repeat.next` returns the date and the rule with `planned` (the day before it moved off a
+   weekend) and `monthDay` (31 while it is due on 28 February). A due date changed by hand starts
+   afresh.
+6. The next copy keeps its steps' start, length, links and timing. `skip` moves them too and stops
+   at the last round (`canSkip`).
+
+Sync (`mergeData`)
+
+7. `helpers` and `helperPrefs` merge key by key with `helperTimes`; smart lists merge one by one
+   (`SmartList.at`, deletions in `deleted`).
+8. The real time of the same tick: the answer given last wins (`DoneRecord.actAt`).
+
+Plan my day, What should I do now (`lib/auto_plan.dart`, `lib/screens/day_plan_page.dart`)
+
+9. Tasks waiting on someone and tasks or steps in the Blocked column are not suggested.
+10. `planDay(tooLong:)` lists what no free stretch can hold; the Day plan says so.
+11. `whatNow` in a meeting looks at the time after it (`NowAdvice.busyWith`, `busyUntil`).
+12. Plan my day waits for the calendar events; suggestions not kept go when the page closes.
+13. `estimateFactors` goes through the finished tasks once instead of once per task.
+
+Widgets
+
+14. The week widgets work out their days when they draw, from `shown` and `noWeekend`; the app
+    shares three weeks of items.
+15. Do now (Android) works out free time, meetings and what fits itself, from `min` and `score`, and
+    leaves out what was ticked or is hidden. Next remembers the pick instead of a number.
+16. Widgets show only the calendars chosen in Settings (`widget_calendars`), or all when none of
+    them is on this device.
+
+Other
+
+17. AI steps: links stay right when a step without a title is left out; an answer cut off by its
+    length says so.
+18. Days are counted by calendar day, not by 24 hours, in dates, repeats, plans and widgets.
+
+- Tests: test/review_dec_gantt_test.dart, test/review_dec_other_test.dart. Kotlin and Swift are
+  compiled by GitHub Actions only.

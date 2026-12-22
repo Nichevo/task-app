@@ -78,9 +78,16 @@ EstimateStats estimateStats(AppData data, DateTime now, {int days = 60}) {
 /// How much to stretch an estimate in [categoryId] when planning: that category's ratio once it
 /// has [enoughInCategory] tasks, else the overall one once there are [enoughToLearn]; 1 until
 /// then, or when Settings says not to. Kept between half and three times.
-double estimateFactor(AppData data, String? categoryId, DateTime now) {
-  if (!data.helperOn(Helper.learnEstimates) || !data.allowForEstimates) return 1;
+double estimateFactor(AppData data, String? categoryId, DateTime now) => estimateFactors(data, now)(categoryId);
+
+/// Item 116: [estimateFactor] for many categories, going through the finished tasks only once.
+double Function(String? categoryId) estimateFactors(AppData data, DateTime now) {
+  if (!data.helperOn(Helper.learnEstimates) || !data.allowForEstimates) return (_) => 1;
   final s = estimateStats(data, now);
+  return (id) => _factor(s, id);
+}
+
+double _factor(EstimateStats s, String? categoryId) {
   if (s.count < enoughToLearn || s.ratio == null) return 1;
   final cat = s.byCategory.where((c) => c.$1 == categoryId && c.$3 >= enoughInCategory).firstOrNull;
   return (cat?.$2 ?? s.ratio!).clamp(0.5, 3.0);

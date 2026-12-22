@@ -107,14 +107,17 @@ List<AiStep> _parse(String text) {
   final list = j is Map ? j['steps'] : null;
   if (list is! List || list.isEmpty) throw AiError('No steps came back. Try again, or add a few notes to the task.');
   final out = <AiStep>[];
+  // Item 116: where each step of the answer ended up, as ones without a title are left out.
+  final place = <int, int>{};
   for (final (i, x) in list.indexed) {
     if (x is! Map) continue;
     final title = (x['title'] as String? ?? '').trim();
     if (title.isEmpty) continue;
     final minutes = (x['minutes'] as num?)?.round() ?? 30;
+    place[i] = out.length;
     out.add(AiStep(title, minutes.clamp(5, 60 * 24 * 30), [
       for (final a in x['after'] as List? ?? const [])
-        if (a is num && a.toInt() >= 0 && a.toInt() < i) a.toInt(),
+        if (a is num && a.toInt() < i) ?place[a.toInt()],
     ]));
   }
   if (out.isEmpty) throw AiError('No steps came back. Try again.');
@@ -183,6 +186,7 @@ Future<List<AiStep>> _claude(http.Client c, AppData data, Task t, String key, Da
     });
   }
   if (j['stop_reason'] == 'refusal') throw AiError('Claude declined to break this one down.');
+  if (j['stop_reason'] == 'max_tokens') throw AiError('The answer was cut off because it got too long. Try again, or shorten the notes.');
   final text = [
     for (final b in j['content'] as List? ?? const [])
       if (b is Map && b['type'] == 'text') b['text'] as String? ?? '',

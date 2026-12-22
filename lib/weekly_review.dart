@@ -24,7 +24,7 @@ class LastWeek {
 
 LastWeek lastWeek(AppData data, DateTime now) {
   final r = Stats(data, now).weekReview(now);
-  final from = _day(now).subtract(const Duration(days: 7));
+  final from = DateTime(now.year, now.month, now.day - 7);
   var focus = 0;
   for (final t in [...data.active, ...data.archived]) {
     t.focus.forEach((k, v) {

@@ -58,7 +58,7 @@ void main() {
       final st = s.addStep(t, 'Inbox zero');
       s.planTime(t, at(15, 15), 45);
       s.planTime(t, at(15, 15), 15, step: st);
-      final next = s.complete(t)!;
+      final next = s.complete(t, at: at(16))!;
       expect(next.slots.map((x) => x.start), [DateTime(2026, 11, 23, 15, 15), DateTime(2026, 11, 23, 15, 15)]);
       expect(next.slots.last.stepId, next.steps.single.id);
     });

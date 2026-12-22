@@ -93,14 +93,26 @@ object Week {
 
   private fun json(snap: Snapshot): JSONObject = snap.root.optJSONObject("week") ?: JSONObject()
 
+  /** [ms] moved by [n] calendar days (a day isn't always 24 hours). */
+  fun plusDays(ms: Long, n: Int): Long =
+      Calendar.getInstance().apply { timeInMillis = ms; add(Calendar.DAY_OF_MONTH, n) }.timeInMillis
+
+  /**
+   * Item 116: the days to show, worked out now rather than when the app last shared its data: the
+   * next 7 or this Monday to Sunday, with or without the weekend (weekDays in lib/week_widgets.dart).
+   */
+  private fun days(w: JSONObject): List<String> {
+    var first = WidgetData.startOfDay(System.currentTimeMillis())
+    fun weekday(ms: Long) = (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    if (w.optString("shown") == "monday") first = plusDays(first, -weekday(first))
+    return (0 until 7).map { plusDays(first, it) }.filter { !(w.optBoolean("noWeekend") && weekday(it) >= 5) }.map { key(it) }
+  }
+
   /** The week for widget [id]: what its focus mode hides is left out, phone events added. */
   fun view(c: Context, id: Int): WeekView {
     val snap = WidgetData.snapshot(c).forWidget(c, id)
     val w = json(snap)
-    val dArr = w.optJSONArray("days")
-    val days =
-        if (dArr != null && dArr.length() > 0) (0 until dArr.length()).map { dArr.optString(it) }
-        else (0 until 7).map { key(WidgetData.startOfDay(System.currentTimeMillis()) + it * DAY + DAY / 2) }
+    val days = days(w)
     val today = key(System.currentTimeMillis())
     val out = ArrayList<WeekItem>()
     val arr = w.optJSONArray("items")
@@ -117,7 +129,7 @@ object Week {
         var day = o.optString("day")
         // Overdue things stay on today when the day changes before the app is opened.
         if (day < today && (kind == "task" || kind == "step")) day = today
-        if (day < today && !days.contains(day)) continue
+        if (!days.contains(day) && !(day == today && kind != "meet")) continue
         out.add(
             WeekItem(
                 day, tid, step, o.optString("title"), o.optString("task").ifEmpty { null },
@@ -130,7 +142,7 @@ object Week {
     if (bObj != null) for (k in bObj.keys()) busy[k] = bObj.optInt(k)
     if (days.isNotEmpty()) {
       val from = parseKey(days.first())
-      for (e in events(c, from, parseKey(days.last()) + DAY)) {
+      for (e in events(c, from, plusDays(parseKey(days.last()), 1))) {
         out.add(WeekItem(key(e.start), "ev:" + e.id, null, e.title, null, if (e.allDay) null else e.start, if (e.allDay) null else e.end, "event", 0, false))
       }
     }
@@ -148,7 +160,7 @@ object Week {
   private fun events(c: Context, from: Long, to: Long): List<DeviceEvent> {
     if (c.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return emptyList()
     return try {
-      CalendarStore.events(c, from, to, emptySet())
+      CalendarStore.events(c, from, to, WidgetData.calendars(c))
     } catch (e: Exception) {
       emptyList()
     }

@@ -23,6 +23,7 @@ class SmartList {
     this.waiting,
     this.place,
     this.opens = 'list',
+    this.at,
   })  : categoryIds = categoryIds ?? {},
         tags = tags ?? {};
 
@@ -61,6 +62,9 @@ class SmartList {
   /// Where it opens from the ☰ menu: 'list', 'board' or 'matrix'.
   String opens;
 
+  /// Item 116: when it was last saved, so the last change wins when two devices sync.
+  String? at;
+
   SmartList copy() => SmartList.fromJson(toJson());
 
   Map<String, dynamic> toJson() => {
@@ -77,6 +81,7 @@ class SmartList {
         if (waiting != null) 'waiting': waiting,
         if (place != null) 'place': place,
         if (opens != 'list') 'opens': opens,
+        if (at != null) 'at': at,
       };
 
   static SmartList? tryParse(Object? j) {
@@ -98,6 +103,7 @@ class SmartList {
         waiting: j['waiting'] as bool?,
         place: j['place'] as String?,
         opens: j['opens'] as String? ?? 'list',
+        at: j['at'] as String?,
       );
 }
 
@@ -142,7 +148,7 @@ bool passesSmartList(Task t, SmartList l, AppData data, DateTime now) {
   if (l.maxMinutes != null && planLength(data, t) > l.maxMinutes!) return false;
   final due = t.dueAt;
   final today = DateTime(now.year, now.month, now.day);
-  DateTime end(int days) => today.add(Duration(days: days + 1));
+  DateTime end(int days) => DateTime(today.year, today.month, today.day + days + 1);
   return switch (SmartDue.byName(l.due)) {
     null => true,
     SmartDue.overdue => due != null && due.isBefore(now),

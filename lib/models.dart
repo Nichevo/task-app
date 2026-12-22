@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
@@ -366,13 +367,13 @@ class Task {
   Task? nextRepeat(DateTime completedAt) {
     final r = repeat!;
     // Item 114 F: a series with an end stops there.
-    final nextDue = r.nextDue(due: dueAt, completedAt: completedAt);
+    final (nextDue, rule) = r.next(due: dueAt, completedAt: completedAt);
     if (!r.allows(nextDue)) return null;
     final next = Task.create(title)
       ..notes = notes
       ..categoryId = categoryId
       ..starred = starred
-      ..repeat = r.left == null ? r : r.copyWith(left: r.left! - 1)
+      ..repeat = r.left == null ? rule : rule.copyWith(left: r.left! - 1)
       ..remindBefore = remindBefore
       ..estimate = estimate
       ..place = place
@@ -385,7 +386,7 @@ class Task {
     next.dueAt = nextDue;
     // Each repeat starts with the checklist unticked. Step dates (item 61) keep their distance
     // from the task's due date; without one to measure from they are left off.
-    final shift = dueAt == null || next.dueAt == null ? null : next.dueAt!.difference(dueAt!);
+    final shift = dueAt == null ? null : shiftBetween(dueAt!, nextDue);
     // Item 72: the next copy stays on the Gantt chart, its start the same distance before its due.
     next
       ..gantt = gantt
@@ -394,24 +395,32 @@ class Task {
       ..countWeekends = countWeekends
       ..milestone = milestone
       ..timing = timing
-      ..startAt = startAt == null || shift == null ? null : startAt!.add(shift);
+      ..startAt = startAt == null || shift == null ? null : shift(startAt!);
     next.steps.addAll([
       for (final st in steps)
         TaskStep.create(st.title)
           ..note = st.note
           ..tags.addAll(st.tags)
           ..remindBefore = st.remindBefore
-          ..dueAt = st.dueAt == null || shift == null ? null : st.dueAt!.add(shift),
+          ..dueAt = st.dueAt == null || shift == null ? null : shift(st.dueAt!)
+          // Item 116: and its place in the plan: start, length and when it should happen.
+          ..startAt = st.startAt == null || shift == null ? null : shift(st.startAt!)
+          ..takesDays = st.takesDays
+          ..takesMinutes = st.takesMinutes
+          ..timing = st.timing,
     ]);
+    final newStep = {for (var i = 0; i < steps.length; i++) steps[i].id: next.steps[i].id};
+    for (var i = 0; i < steps.length; i++) {
+      next.steps[i].afterIds.addAll([for (final id in steps[i].afterIds) ?newStep[id]]);
+    }
     // Item 101: the next copy stays on the Day plan, its times moved by as much as its due date
     // (a weekly review at 15:15 stays at 15:15 a week later). Without a due date to measure from
     // they are left off.
     next.dayPlan = dayPlan;
     if (shift != null) {
-      final newStep = {for (var i = 0; i < steps.length; i++) steps[i].id: next.steps[i].id};
       for (final sl in slots) {
         if (sl.stepId != null && !newStep.containsKey(sl.stepId)) continue;
-        next.slots.add(TimeSlot.create(sl.start.add(shift), sl.minutes,
+        next.slots.add(TimeSlot.create(shift(sl.start), sl.minutes,
             stepId: sl.stepId == null ? null : newStep[sl.stepId], gapAfter: sl.gapAfter, shared: sl.shared));
       }
     }
@@ -1238,6 +1247,7 @@ class DoneRecord {
     this.outside = false,
     this.estMinutes,
     this.actMinutes,
+    this.actAt,
     this.extra = const {},
   });
 
@@ -1245,11 +1255,22 @@ class DoneRecord {
   /// and written back unchanged, so an older device never drops newer data when it syncs.
   final Map<String, dynamic> extra;
 
-  static const _known = {'at', 'took', 'onTime', 'cat', 'src', 'title', 'series', 'late', 'missed', 'stages', 'mode', 'outside', 'est', 'act'};
+  static const _known = {'at', 'took', 'onTime', 'cat', 'src', 'title', 'series', 'late', 'missed', 'stages', 'mode', 'outside', 'est', 'act', 'actAt'};
 
   /// Item 114 B: the estimate when it was ticked off and how long it really took (minutes).
   final int? estMinutes;
   final int? actMinutes;
+
+  /// Item 116: when [actMinutes] was answered (null: worked out when it was ticked off).
+  final DateTime? actAt;
+
+  /// Whether this copy of the same tick has a later answer for the real time than [other].
+  bool answeredAfter(DoneRecord other) {
+    final a = actAt, b = other.actAt;
+    if (a != null && b != null) return a.isAfter(b);
+    if (a == null && b == null) return actMinutes != null && other.actMinutes == null;
+    return a != null;
+  }
 
   DoneRecord withActual(int? minutes) => DoneRecord(
         at: at,
@@ -1266,6 +1287,7 @@ class DoneRecord {
         outside: outside,
         estMinutes: estMinutes,
         actMinutes: minutes,
+        actAt: DateTime.now().toUtc(),
         extra: extra,
       );
 
@@ -1343,6 +1365,7 @@ class DoneRecord {
         if (outside) 'outside': true,
         if (estMinutes != null) 'est': estMinutes,
         if (actMinutes != null) 'act': actMinutes,
+        if (actAt != null) 'actAt': actAt!.toUtc().toIso8601String(),
       };
 
   factory DoneRecord.fromJson(Map<String, dynamic> j) => DoneRecord(
@@ -1362,22 +1385,32 @@ class DoneRecord {
         outside: j['outside'] as bool? ?? false,
         estMinutes: (j['est'] as num?)?.toInt(),
         actMinutes: (j['act'] as num?)?.toInt(),
+        actAt: DateTime.tryParse(j['actAt'] as String? ?? ''),
         extra: unknownFields(j, _known),
       );
+}
+
+/// Item 116: moves a date by as many calendar days as [from] is from [to], keeping its time of
+/// day also across a clock change.
+DateTime Function(DateTime) shiftBetween(DateTime from, DateTime to) {
+  final days = DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+  return (d) => DateTime(d.year, d.month, d.day + days, d.hour, d.minute);
 }
 
 /// How many whole cycles of a fixed-schedule repeating task went by, unticked, between its
 /// due date and [at] (not counting the one it is due for). 0 for other tasks.
 int missedCycles(Task t, DateTime at) {
-  final r = t.repeat, due = t.dueAt;
+  var r = t.repeat;
+  final due = t.dueAt;
   if (r == null || r.fromCompletion || due == null) return 0;
   var n = 0;
   var d = due;
   while (n < 1000) {
-    final next = r.nextDue(due: d, completedAt: d);
+    final (next, rule) = r!.next(due: d, completedAt: d);
     if (next.isAfter(at)) break;
     n++;
     d = next;
+    r = rule;
   }
   return n;
 }
@@ -1665,6 +1698,8 @@ class Repeat {
     this.skipWeekends = false,
     this.until,
     this.left,
+    this.planned,
+    this.monthDay,
   });
 
   /// Item 114 F: monthly (or yearly) on the [nth] [nthWeekday] of the month (1 to 4, or -1 for
@@ -1684,6 +1719,12 @@ class Repeat {
   /// Item 114 F: how many more times it comes round after this one (null: no end).
   final int? left;
 
+  /// Item 116: monthly and yearly: the day this round fell on before it moved off a weekend, and
+  /// the day of the month it is really for (31 while it is due on 28 February). Only used while
+  /// the due date is still the one worked out from them, so a date changed by hand starts afresh.
+  final DateTime? planned;
+  final int? monthDay;
+
   Repeat copyWith({int? left}) => Repeat(
         unit: unit,
         every: every,
@@ -1695,6 +1736,23 @@ class Repeat {
         skipWeekends: skipWeekends,
         until: until,
         left: left,
+        planned: planned,
+        monthDay: monthDay,
+      );
+
+  Repeat _onDay(DateTime? planned, int? monthDay) => Repeat(
+        unit: unit,
+        every: every,
+        weekdays: weekdays,
+        fromCompletion: fromCompletion,
+        nth: nth,
+        nthWeekday: nthWeekday,
+        lastWorkday: lastWorkday,
+        skipWeekends: skipWeekends,
+        until: until,
+        left: left,
+        planned: planned,
+        monthDay: monthDay,
       );
 
   /// Whether the [k]th repeat after this one (1 = the next), due [next], still comes round.
@@ -1731,8 +1789,10 @@ class Repeat {
     return DateTime(d.year, d.month, d.day + 7 * (nth! - 1), d.hour, d.minute);
   }
 
-  DateTime _workday(DateTime d) {
-    if (!skipWeekends) return d;
+  DateTime _workday(DateTime d) => skipWeekends ? _monday(d) : d;
+
+  /// [d], or the Monday after when it is on a weekend.
+  static DateTime _monday(DateTime d) {
     var x = d;
     while (x.weekday > DateTime.friday) {
       x = DateTime(x.year, x.month, x.day + 1, x.hour, x.minute);
@@ -1754,31 +1814,54 @@ class Repeat {
 
   /// The next due date. Fixed schedules step on from the old due date until in the future;
   /// otherwise one step from [completedAt], keeping the old due time of day if there was one.
-  DateTime nextDue({DateTime? due, required DateTime completedAt}) {
+  DateTime nextDue({DateTime? due, required DateTime completedAt}) => next(due: due, completedAt: completedAt).$1;
+
+  /// The next due date, and this rule as the next round carries it (item 116: with the day it was
+  /// meant for, so "the 31st" comes back after February and "the 21st" after a weekend).
+  (DateTime, Repeat) next({DateTime? due, required DateTime completedAt}) {
     if (fromCompletion || due == null) {
       final base = due == null
           ? completedAt
           : DateTime(completedAt.year, completedAt.month, completedAt.day, due.hour, due.minute);
-      return _workday(_step(base));
+      return (_workday(_step(base)), _onDay(null, null));
     }
-    var next = _step(due);
-    while (!_workday(next).isAfter(completedAt)) {
-      next = _step(next);
+    if (unit != RepeatUnit.month && unit != RepeatUnit.year) {
+      var next = _step(due);
+      while (!_workday(next).isAfter(completedAt)) {
+        next = _step(next);
+      }
+      return (_workday(next), _onDay(null, null));
     }
-    return _workday(next);
+    final from = _plannedFor(due);
+    final day = from == null ? due.day : monthDay ?? from.day;
+    var next = _step(from ?? due, day);
+    while (!_workday(next).isAfter(completedAt) || !_workday(next).isAfter(due)) {
+      next = _step(next, day);
+    }
+    return (_workday(next), _onDay(DateTime(next.year, next.month, next.day), _byMonthRule ? null : day));
   }
 
-  DateTime _step(DateTime d) {
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// The day [due] was worked out from, at its time of day; null when it was set by hand.
+  DateTime? _plannedFor(DateTime due) {
+    final p = planned;
+    if (p != null && (_sameDay(p, due) || _sameDay(_monday(p), due))) {
+      return DateTime(p.year, p.month, p.day, due.hour, due.minute);
+    }
+    if (_byMonthRule && skipWeekends) {
+      // Moved off a weekend at the end of last month by a version that didn't keep the day.
+      final x = _ruleDay(due.year, due.month - 1, due);
+      if (_sameDay(_monday(x), due)) return x;
+    }
+    return null;
+  }
+
+  DateTime _step(DateTime d, [int? monthDay]) {
     if (_byMonthRule) {
       // Item 114 F: counted in whole months from the start of [d]'s month.
       final first = _addMonths(DateTime(d.year, d.month, 1, d.hour, d.minute), unit == RepeatUnit.year ? 12 * every : every);
-      var x = _ruleDay(first.year, first.month, d);
-      // A weekend-moved date can land in the next month: step from the rule day it came from.
-      if (!x.isAfter(d)) {
-        final again = _addMonths(first, unit == RepeatUnit.year ? 12 * every : every);
-        x = _ruleDay(again.year, again.month, d);
-      }
-      return x;
+      return _ruleDay(first.year, first.month, d);
     }
     switch (unit) {
       case RepeatUnit.day:
@@ -1798,18 +1881,19 @@ class Repeat {
         }
         return DateTime(d.year, d.month, d.day + 7 * every, d.hour, d.minute);
       case RepeatUnit.month:
-        return _addMonths(d, every);
+        return _addMonths(d, every, monthDay);
       case RepeatUnit.year:
-        return _addMonths(d, 12 * every);
+        return _addMonths(d, 12 * every, monthDay);
     }
   }
 
-  static DateTime _addMonths(DateTime d, int months) {
+  static DateTime _addMonths(DateTime d, int months, [int? monthDay]) {
+    final day = monthDay ?? d.day;
     final m = d.month - 1 + months;
     final year = d.year + m ~/ 12;
     final month = m % 12 + 1;
     final lastDay = DateTime(year, month + 1, 0).day;
-    return DateTime(year, month, d.day > lastDay ? lastDay : d.day, d.hour, d.minute);
+    return DateTime(year, month, day > lastDay ? lastDay : day, d.hour, d.minute);
   }
 
   String describe() {
@@ -1860,6 +1944,8 @@ class Repeat {
         if (skipWeekends) 'skipWeekends': true,
         if (until != null) 'until': until!.toIso8601String(),
         if (left != null) 'left': left,
+        if (planned != null) 'planned': planned!.toIso8601String(),
+        if (monthDay != null) 'monthDay': monthDay,
       };
 
   factory Repeat.fromJson(Map<String, dynamic> j) => Repeat(
@@ -1873,6 +1959,8 @@ class Repeat {
         skipWeekends: j['skipWeekends'] as bool? ?? false,
         until: DateTime.tryParse(j['until'] as String? ?? ''),
         left: (j['left'] as num?)?.toInt(),
+        planned: DateTime.tryParse(j['planned'] as String? ?? ''),
+        monthDay: (j['monthDay'] as num?)?.toInt(),
       );
 }
 
@@ -1981,6 +2069,7 @@ class AppData {
     Map<String, SkipRecord>? skips,
     Map<String, bool>? helpers,
     Map<String, dynamic>? helperPrefs,
+    Map<String, String>? helperTimes,
     DateTime? updatedAt,
     DateTime? orderUpdatedAt,
     DateTime? settingsUpdatedAt,
@@ -2027,8 +2116,9 @@ class AppData {
         templates = templates ?? [],
         done = done ?? {},
         skips = skips ?? {},
-        helpers = helpers ?? {},
-        helperPrefs = helperPrefs ?? {},
+        helperTimes = helperTimes ??= {},
+        helpers = _Stamped(helpers, helperTimes, 'on:'),
+        helperPrefs = _Stamped(helperPrefs, helperTimes),
         stages = stages ?? KanbanStage.defaults(),
         eventCalendars = eventCalendars ?? {},
         dismissedEvents = dismissedEvents ?? {},
@@ -2148,6 +2238,10 @@ class AppData {
   /// Item 114: the Smart helpers switches in Settings, by [Helper] name. A name not here is at
   /// its default ([Helper.offByDefault] lists those that start off).
   final Map<String, bool> helpers;
+
+  /// Item 116: when each of [helperPrefs] (and of [helpers], as "on:name") was last changed, for
+  /// merging them one by one.
+  final Map<String, String> helperTimes;
 
   /// Item 114: each helper's own options (times, days...), by name; see [HelperPrefs].
   final Map<String, dynamic> helperPrefs;
@@ -2314,7 +2408,7 @@ class AppData {
   static const _known = {
     'version', 'newestApp', 'hoursToRed', 'colourByDue', 'archiveKeepDays', 'categories',
     'groupByCategory', 'collapsed', 'focusNext30', 'weeklyReview', 'weeklyDay', 'weeklyAt', 'sort',
-    'starredTop', 'dragInSort', 'showQuickFilters', 'stages', 'kanbanDone', 'kanbanHideFromList', 'boardSortLikeList', 'cardShading', 'stepShading', 'skips', 'helpers', 'helperPrefs',
+    'starredTop', 'dragInSort', 'showQuickFilters', 'stages', 'kanbanDone', 'kanbanHideFromList', 'boardSortLikeList', 'cardShading', 'stepShading', 'skips', 'helpers', 'helperPrefs', 'helperTimes',
     'ganttWeekends', 'ganttPush', 'ganttStartOnProgress', 'dayPlan',
     'defaultRemindBefore', 'templates', 'done', 'autoCategory', 'eventSuggest', 'eventCalendars',
     'dismissedEvents', 'eventDays', 'overdueMode', 'overdueAt', 'nudgeHours', 'quietStart', 'quietEnd',
@@ -2354,6 +2448,7 @@ class AppData {
         'dayPlan': dayPlan.toJson(),
         if (helpers.isNotEmpty) 'helpers': helpers,
         if (helperPrefs.isNotEmpty) 'helperPrefs': helperPrefs,
+        if (helperTimes.isNotEmpty) 'helperTimes': helperTimes,
         if (lists && skips.isNotEmpty) 'skips': skips.map((k, v) => MapEntry(k, v.toJson())),
         'defaultRemindBefore': defaultRemindBefore,
         'templates': templates.map((t) => t.toJson()).toList(),
@@ -2464,6 +2559,7 @@ class AppData {
         ganttStartOnProgress: j['ganttStartOnProgress'] as bool? ?? true,
         dayPlan: DayPlanSettings.fromJson(j['dayPlan']),
         helperPrefs: j['helperPrefs'] is Map ? Map<String, dynamic>.from(j['helperPrefs'] as Map) : null,
+        helperTimes: j['helperTimes'] is Map ? {for (final e in (j['helperTimes'] as Map).entries) '${e.key}': '${e.value}'} : null,
         helpers: {
           for (final e in (j['helpers'] as Map? ?? {}).entries)
             if (e.value is bool) e.key as String: e.value as bool,
@@ -2646,10 +2742,44 @@ AppData mergeData(AppData a, AppData b) {
   final done = <String, DoneRecord>{...a.done};
   b.done.forEach((id, r) {
     final mine = done[id];
-    if (mine == null || r.at.isAfter(mine.at)) done[id] = r;
+    if (mine == null) {
+      done[id] = r;
+      return;
+    }
+    // Item 116: the same tick: the real time answered last wins, on whichever device.
+    final same = r.at.isAtSameMomentAs(mine.at);
+    if (same ? r.answeredAfter(mine) : r.at.isAfter(mine.at)) done[id] = r;
   });
 
   final skips = <String, SkipRecord>{...a.skips, ...b.skips};
+
+  // Item 116: each Smart helpers switch and option on its own, the one changed last winning, so a
+  // list or option from one device isn't lost when another changed some other setting later.
+  final helperTimes = <String, String>{...olderSettings.helperTimes};
+  settingsFrom.helperTimes.forEach((k, at) {
+    if (at.compareTo(helperTimes[k] ?? '') > 0) helperTimes[k] = at;
+  });
+  AppData helperFrom(String key) {
+    final n = settingsFrom.helperTimes[key] ?? '', o = olderSettings.helperTimes[key] ?? '';
+    return o.compareTo(n) > 0 ? olderSettings : settingsFrom;
+  }
+
+  final helpers = <String, bool>{
+    for (final k in {...settingsFrom.helpers.keys, ...olderSettings.helpers.keys})
+      k: ?(helperFrom('on:$k').helpers[k] ?? settingsFrom.helpers[k] ?? olderSettings.helpers[k]),
+  };
+  final helperPrefs = <String, dynamic>{};
+  for (final k in {...settingsFrom.helperPrefs.keys, ...olderSettings.helperPrefs.keys}) {
+    final side = helperFrom(k), from = side.helperPrefs;
+    // Taken away on the side that changed it last.
+    if (!from.containsKey(k) && side.helperTimes.containsKey(k)) continue;
+    helperPrefs[k] = from.containsKey(k) ? from[k] : settingsFrom.helperPrefs[k] ?? olderSettings.helperPrefs[k];
+  }
+  if (helperPrefs.containsKey('smartLists')) {
+    final from = helperFrom('smartLists');
+    helperPrefs['smartLists'] = _mergeLists(from.helperPrefs['smartLists'],
+        (identical(from, settingsFrom) ? olderSettings : settingsFrom).helperPrefs['smartLists'], deleted);
+  }
 
   return AppData(
     active: active,
@@ -2679,8 +2809,9 @@ AppData mergeData(AppData a, AppData b) {
     ganttStartOnProgress: settingsFrom.ganttStartOnProgress,
     dayPlan: settingsFrom.dayPlan,
     skips: skips,
-    helpers: settingsFrom.helpers,
-    helperPrefs: settingsFrom.helperPrefs,
+    helpers: helpers,
+    helperPrefs: helperPrefs,
+    helperTimes: helperTimes,
     defaultRemindBefore: settingsFrom.defaultRemindBefore,
     templates: _mergeById(settingsFrom.templates, olderSettings.templates, (c) => c.id, deleted),
     done: done,
@@ -2740,6 +2871,54 @@ List<T> _mergeById<T>(List<T> newer, List<T> older, String Function(T) id, Map<S
     for (final x in older)
       if (!have.contains(id(x)) && !deleted.containsKey(id(x))) x,
   ];
+}
+
+/// Item 116: a map that notes in [_times] when each of its values changes.
+class _Stamped<V> extends MapBase<String, V> {
+  _Stamped(Map<String, V>? from, this._times, [this._prefix = '']) : _map = {...?from};
+
+  final Map<String, V> _map;
+  final Map<String, String> _times;
+  final String _prefix;
+
+  void _stamp(String key) => _times['$_prefix$key'] = DateTime.now().toUtc().toIso8601String();
+
+  @override
+  V? operator [](Object? key) => _map[key];
+
+  @override
+  void operator []=(String key, V value) {
+    if (_map.containsKey(key) && jsonEncode(_map[key]) == jsonEncode(value)) return;
+    _map[key] = value;
+    _stamp(key);
+  }
+
+  @override
+  void clear() => _map.clear();
+
+  @override
+  Iterable<String> get keys => _map.keys;
+
+  @override
+  V? remove(Object? key) {
+    if (key is String && _map.containsKey(key)) _stamp(key);
+    return _map.remove(key);
+  }
+}
+
+/// Item 116: the smart lists of both copies: [newer]'s order, each list as it was changed last.
+List<Object?> _mergeLists(Object? newer, Object? older, Map<String, DateTime> deleted) {
+  List<Map> maps(Object? l) => [for (final x in l as List? ?? const []) if (x is Map && x['id'] is String) x];
+  final n = maps(newer), o = {for (final x in maps(older)) x['id'] as String: x};
+  String at(Map x) => x['at'] as String? ?? '';
+  final joined = [
+    for (final x in n)
+      if (o[x['id']] case final y? when at(y).compareTo(at(x)) > 0) y else x,
+  ];
+  // The starters added on both devices before they synced have different ids: keep one of each.
+  String same(Map x) => jsonEncode({...x}..remove('id')..remove('at'));
+  final have = {for (final x in joined) same(x)};
+  return _mergeById<Map>(joined, [for (final x in o.values) if (!have.contains(same(x))) x], (x) => x['id'] as String, deleted);
 }
 
 /// Item 55: what happens to a starred email's star after it is used for a task.

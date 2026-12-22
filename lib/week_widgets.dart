@@ -71,7 +71,7 @@ DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 /// The days the week widgets show, from [now] and the week setting.
 List<DateTime> weekDays(AppData data, DateTime now) {
   final today = _day(now);
-  final first = data.weekShown == 'monday' ? today.subtract(Duration(days: today.weekday - 1)) : today;
+  final first = data.weekShown == 'monday' ? DateTime(today.year, today.month, today.day - (today.weekday - 1)) : today;
   return [
     for (var i = 0; i < 7; i++)
       if (!(data.weekNoWeekend && DateTime(first.year, first.month, first.day + i).weekday > 5))
@@ -84,7 +84,9 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
   final today = _day(now);
   final days = weekDays(data, now);
   final from = days.isEmpty ? today : (days.first.isBefore(today) ? days.first : today);
-  final to = days.isEmpty ? today.add(const Duration(days: 1)) : days.last.add(const Duration(days: 1));
+  // Item 116: two weeks past what shows now: the widgets work out their days themselves each time
+  // they draw (from 'shown' and 'noWeekend'), so they stay right without the app being opened.
+  final to = DateTime(today.year, today.month, today.day + 21);
   final items = <Map<String, dynamic>>[];
 
   void add(DateTime at, Map<String, dynamic> item) {
@@ -151,6 +153,8 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
       'city': data.clockCity,
     },
     'days': [for (final d in days) dayKey(d)],
+    'shown': data.weekShown,
+    'noWeekend': data.weekNoWeekend,
     'items': items,
     'busy': busyDays(data, now),
     'workday': workdayMinutes(data),
@@ -161,8 +165,8 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
 /// before this month to six weeks on, for the coloured month and the week's shading. The widgets
 /// add the phone's calendar events.
 Map<String, int> busyDays(AppData data, DateTime now) {
-  final from = DateTime(now.year, now.month, 1).subtract(const Duration(days: 7));
-  final to = DateTime(now.year, now.month + 1, 1).add(const Duration(days: 42));
+  final from = DateTime(now.year, now.month, 1 - 7);
+  final to = DateTime(now.year, now.month + 1, 1 + 42);
   final out = <String, int>{};
   void add(DateTime at, int m) {
     if (at.isBefore(from) || !at.isBefore(to) || m <= 0) return;

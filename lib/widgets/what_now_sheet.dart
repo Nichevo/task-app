@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../auto_plan.dart';
 import '../day_plan.dart' show describeLength;
@@ -61,7 +62,13 @@ class _WhatNowSheetState extends State<_WhatNowSheet> {
     final hint = TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13.5);
     final mode = modeNow.mode;
     final context0 = [
-      if (a.freeMinutes != null) 'You have ${describeLength(a.freeMinutes!)} before ${a.until}' else 'Nothing else fixed today',
+      if (a.busyUntil != null) ...[
+        'You\'re in ${a.busyWith} until ${DateFormat('HH:mm').format(a.busyUntil!)}',
+        a.freeMinutes == null ? 'nothing else fixed after it' : 'then ${describeLength(a.freeMinutes!)} before ${a.until}',
+      ] else if (a.freeMinutes != null)
+        'You have ${describeLength(a.freeMinutes!)} before ${a.until}'
+      else
+        'Nothing else fixed today',
       if (mode != null) '${mode.name} mode',
       if (widget.place != null) 'at ${widget.place}',
     ].join(' · ');
@@ -82,6 +89,8 @@ class _WhatNowSheetState extends State<_WhatNowSheet> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(context0, style: hint),
           const SizedBox(height: 10),
+          if (a.busyUntil != null && !a.planned)
+            Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('After it', style: theme.textTheme.titleSmall)),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(14),
@@ -131,7 +140,7 @@ class _WhatNowSheetState extends State<_WhatNowSheet> {
           ]),
           if (rest.isNotEmpty) ...[
             const SizedBox(height: 14),
-            Text('Also good right now', style: theme.textTheme.titleSmall),
+            Text(a.busyUntil == null ? 'Also good right now' : 'Also good then', style: theme.textTheme.titleSmall),
             for (final p in rest)
               ListTile(
                 contentPadding: EdgeInsets.zero,

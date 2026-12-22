@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../gantt.dart' show addDays, daysBetween;
 import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
@@ -56,10 +57,10 @@ class _CalendarPageState extends State<CalendarPage> {
       if (!due.isBefore(from) && due.isBefore(to)) add(due, t, false);
       final r = t.repeat;
       if (r == null || r.fromCompletion) continue;
-      var next = r.nextDue(due: due, completedAt: due);
+      var (next, rule) = r.next(due: due, completedAt: due);
       for (var i = 0; i < 60 && next.isBefore(to) && r.allows(next, i + 1); i++) {
         if (!next.isBefore(from)) add(next, t, true);
-        next = r.nextDue(due: next, completedAt: next);
+        (next, rule) = rule.next(due: next, completedAt: next);
       }
     }
     // Item 61: steps with their own date, shown with their task's name.
@@ -151,14 +152,14 @@ class _CalendarPageState extends State<CalendarPage> {
         }
       });
 
-  static DateTime _startOfWeek(DateTime d) => _dayOf(d).subtract(Duration(days: d.weekday - 1));
+  static DateTime _startOfWeek(DateTime d) => DateTime(d.year, d.month, d.day - (d.weekday - 1));
 
   Widget _monthGrid() {
     final first = _month;
     final start = _startOfWeek(first);
     final end = DateTime(first.year, first.month + 1, 1);
-    final weeks = ((end.difference(start).inDays + 6) / 7).ceil();
-    final due = _dueByDay(start, start.add(Duration(days: 7 * weeks)));
+    final weeks = ((daysBetween(start, end) + 6) / 7).ceil();
+    final due = _dueByDay(start, addDays(start, 7 * weeks));
     return Column(children: [
       Row(children: [
         for (final d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])

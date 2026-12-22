@@ -167,6 +167,9 @@ class _DayPlanPageState extends State<DayPlanPage> {
   DateTime? _eventsWeek;
   bool _eventsBlocked = false;
 
+  /// Done once the shown week's events are in, so Plan my day doesn't plan over them (item 116).
+  Future<void> _eventsReady = Future.value();
+
   // Where each block was drawn this frame, for the "comes after" lines.
   final _rects = <PlanBlock, Rect>{};
 
@@ -188,12 +191,12 @@ class _DayPlanPageState extends State<DayPlanPage> {
     modeChipTweaks.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToStart();
-      if (widget.autoPlan && mounted) _planMyDay(0);
+      if (widget.autoPlan) _planMyDay(0);
     });
-    _loadEvents();
+    _eventsReady = _loadEvents();
   }
 
-  DateTime _monday(DateTime d) => dayStart(d).subtract(Duration(days: d.weekday - 1));
+  DateTime _monday(DateTime d) => DateTime(d.year, d.month, d.day - (d.weekday - 1));
 
   /// Reads the week's events from the phone's calendars, once per week shown.
   Future<void> _loadEvents({bool force = false}) async {
@@ -227,6 +230,17 @@ class _DayPlanPageState extends State<DayPlanPage> {
 
   @override
   void dispose() {
+    // Item 116: suggestions neither kept nor cancelled go when the page does.
+    final left = _proposal;
+    if (left != null) {
+      final s = store;
+      // Once the page is gone: other screens listen to the store and can't rebuild during this.
+      Future(() {
+        for (final (t, sl) in left) {
+          s.removeSlot(t, sl);
+        }
+      });
+    }
     _scroll.dispose();
     super.dispose();
   }
@@ -270,7 +284,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
   void _goTo(DateTime d) {
     setState(() => _day = dayStart(d));
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToStart());
-    _loadEvents();
+    _eventsReady = _loadEvents();
   }
 
   Color _colour(Task t) => ageColor(t, data.hoursToRed, byDue: data.colourByDue);
@@ -289,13 +303,29 @@ class _DayPlanPageState extends State<DayPlanPage> {
     }
   }
 
-  void _planMyDay(int attempt) {
+  /// What the last plan left out because no free stretch is long enough for it (item 116).
+  List<Pick> _tooLong = const [];
+
+  /// "Weekly report (10 h) is longer than any free stretch".
+  String? get _tooLongText {
+    if (_tooLong.isEmpty) return null;
+    final p = _tooLong.first;
+    final n = _tooLong.length - 1;
+    return '"${p.title}" (${describeLength(p.minutes)})${n == 0 ? ' is' : ' and $n more are'} longer than any free stretch, '
+        'so not planned. Plan part of it by hand, or break it into steps.';
+  }
+
+  Future<void> _planMyDay(int attempt) async {
+    await _eventsReady;
+    if (!mounted) return;
     _dropProposal();
-    final picks = planDay(data, _day, events: _events, attempt: attempt);
+    final tooLong = <Pick>[];
+    final picks = planDay(data, _day, events: _events, attempt: attempt, tooLong: tooLong);
+    _tooLong = tooLong;
     if (picks.isEmpty) {
       setState(() => _proposal = null);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Nothing to add: the free time is full, or nothing open fits it.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_tooLongText ?? 'Nothing to add: the free time is full, or nothing open fits it.')));
       return;
     }
     final added = store.planPicks(picks);
@@ -322,6 +352,8 @@ class _DayPlanPageState extends State<DayPlanPage> {
             Text('${p.length} planned, ${describeLength(minutes)}', style: Theme.of(context).textTheme.titleMedium),
             Text('${describeLength(free)} left free. The new blocks have a dark edge until you keep them.',
                 style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            if (_tooLongText case final text?)
+              Padding(padding: const EdgeInsets.only(top: 4), child: Text(text, style: const TextStyle(fontSize: 12.5))),
             const SizedBox(height: 8),
             Wrap(spacing: 8, children: [
               FilledButton(
@@ -368,7 +400,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
         final two = canTwo && store.dayPlanTwoDays;
         final wide = !embedded && box.maxWidth >= (two ? 1180 : 840);
         final layout = layoutDay(data, _day, events: _events);
-        final next = _day.add(const Duration(days: 1));
+        final next = DateTime(_day.year, _day.month, _day.day + 1);
         final layouts = [layout, if (two) layoutDay(data, next, events: _events)];
         final tray = trayFor(data, _day);
         final fmt = DateFormat(embedded ? 'EEE d MMM' : (wide ? 'EEEE d MMMM' : 'EEE d MMM'));
@@ -480,7 +512,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
 
   Widget _weekStrip(BuildContext context) {
     final theme = Theme.of(context);
-    final monday = _day.subtract(Duration(days: _day.weekday - 1));
+    final monday = _monday(_day);
     final today = dayStart(DateTime.now());
     final workHours = (s.workEnd - s.workStart) / 60;
     return GestureDetector(
@@ -499,7 +531,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
           ),
           for (var i = 0; i < 7; i++)
             Expanded(child: Builder(builder: (context) {
-              final d = monday.add(Duration(days: i));
+              final d = DateTime(monday.year, monday.month, monday.day + i);
               final selected = d == _day;
               final load = dayLoad(data, d, events: _events);
               final fg = selected ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface;

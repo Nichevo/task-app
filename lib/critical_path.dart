@@ -7,7 +7,7 @@ import 'models.dart';
 
 /// When a bar should happen. Stored as [Task.timing] / [TaskStep.timing] by [id].
 enum Timing {
-  asap('asap', 'As soon as possible', 'Starts the day after what it comes after ends, and moves earlier when that finishes early.'),
+  asap('asap', 'As soon as possible', 'Starts right after what it comes after ends, and moves earlier when that finishes early. Its due date stays.'),
   alap('alap', 'As late as possible', 'Ends right before what comes after it needs it (uses up the spare time).'),
   fixed('fixed', 'Start on a date', 'Stays where you put it. Warns if what it comes after isn\'t done.'),
   finishBy('finishBy', 'Must finish by', 'Works back from its due date to the latest start.');
@@ -35,6 +35,7 @@ class CpItem {
     required this.days,
     required this.after,
     this.lag = 0,
+    this.minutes,
     this.done = false,
     this.doneOn,
     this.due,
@@ -56,6 +57,9 @@ class CpItem {
 
   /// Days to wait after those end.
   final int lag;
+
+  /// Item 116: minutes of work when it takes part of one day, so linked ones can share a day.
+  final int? minutes;
   final bool done;
 
   /// The day it was ticked off.
@@ -68,6 +72,10 @@ class CpNode {
   CpNode(this.item);
   final CpItem item;
   late DateTime es, ef, ls, lf;
+
+  /// Minutes gone of the day it ends on, and needed from its latest start to the end of what
+  /// shares that day (part-day items only).
+  int _used = 0, _needed = 0;
 
   /// Working days it can slip without moving the finish (negative: it is already too late).
   int slack = 0;
@@ -165,7 +173,9 @@ List<CpItem> _sorted(List<CpItem> items) {
 /// nothing on [from] (earliest starts). Without it, each starts where its bar is now. The latest
 /// dates are worked back from [anchor] (a due date) or, without it, from the finish. The items
 /// with the least spare time (none, or less) are critical.
-CpResult criticalPath(List<CpItem> items, {required bool weekends, DateTime? from, DateTime? anchor}) {
+///
+/// Item 116: items with [CpItem.minutes] that come after each other share a day of [dayMinutes].
+CpResult criticalPath(List<CpItem> items, {required bool weekends, DateTime? from, DateTime? anchor, int dayMinutes = 540}) {
   final order = _sorted(items);
   final nodes = <String, CpNode>{for (final i in order) i.id: CpNode(i)};
   final fallback = dayOf(from ?? DateTime.now());
@@ -174,21 +184,36 @@ CpResult criticalPath(List<CpItem> items, {required bool weekends, DateTime? fro
     if (i.done) {
       final day = dayOf(i.doneOn ?? i.start ?? fallback);
       n.es = n.ef = day;
+      n._used = i.minutes ?? dayMinutes;
       continue;
     }
     DateTime? es = from == null ? i.start : null;
     if (es == null) {
       DateTime? latest;
+      var used = 0;
       for (final a in i.after) {
         final p = nodes[a];
         if (p == null || identical(p, n) || !_ready(p, order, i)) continue;
-        if (latest == null || p.ef.isAfter(latest)) latest = p.ef;
+        if (latest == null || p.ef.isAfter(latest)) {
+          latest = p.ef;
+          used = 0;
+        }
+        if (daysBetween(p.ef, latest) == 0) used = max(used, p.item.minutes == null ? dayMinutes : p._used);
       }
-      es = latest == null ? (i.start != null && from == null ? i.start! : fallback) : addDays(latest, 1 + i.lag);
+      final share = i.minutes != null && i.lag == 0 && used + i.minutes! <= dayMinutes;
+      es = latest == null ? (i.start != null && from == null ? i.start! : fallback) : addDays(latest, (share ? 0 : 1) + i.lag);
       if (from != null && es.isBefore(dayOf(from))) es = dayOf(from);
     }
     n.es = _nextWork(es, weekends);
     n.ef = workEnd(n.es, i.days, weekends: weekends);
+    if (i.minutes case final m?) {
+      n._used = m;
+      for (final a in i.after) {
+        final p = nodes[a];
+        if (p == null || identical(p, n) || p.item.done || p.item.minutes == null || !_ready(p, order, i)) continue;
+        if (daysBetween(p.ef, n.es) == 0) n._used = max(n._used, p._used + m);
+      }
+    }
   }
   var finish = order.isEmpty ? fallback : nodes[order.first.id]!.ef;
   for (final n in nodes.values) {
@@ -203,7 +228,8 @@ CpResult criticalPath(List<CpItem> items, {required bool weekends, DateTime? fro
       if (!f.after.contains(i.id)) continue;
       final s = nodes[f.id]!;
       if (f.done) continue;
-      final limit = _prevWork(addDays(s.ls, -1 - f.lag), weekends);
+      final share = i.minutes != null && f.minutes != null && f.lag == 0 && i.minutes! + s._needed <= dayMinutes;
+      final limit = _prevWork(addDays(s.ls, (share ? 0 : -1) - f.lag), weekends);
       if (limit.isBefore(lf)) lf = limit;
     }
     if (i.done) {
@@ -214,6 +240,14 @@ CpResult criticalPath(List<CpItem> items, {required bool weekends, DateTime? fro
     n.lf = _prevWork(lf, weekends);
     n.ls = workStart(n.lf, i.days, weekends: weekends);
     n.slack = workGap(n.es, n.ls, weekends: weekends);
+    if (i.minutes case final m?) {
+      n._needed = m;
+      for (final f in order.skip(k + 1)) {
+        final s = nodes[f.id]!;
+        if (f.done || f.minutes == null || !f.after.contains(i.id) || daysBetween(s.ls, n.lf) != 0) continue;
+        n._needed = max(n._needed, m + s._needed);
+      }
+    }
   }
   final open = [for (final n in nodes.values) if (!n.item.done) n.slack];
   final tight = open.isEmpty ? 0 : max(0, open.reduce(min));
@@ -241,6 +275,7 @@ List<CpItem> stepItems(Task t, AppData data, {bool undated = false}) {
           start: b?.start,
           days: b != null && !stepIsPoint(s) ? workDays(b.start, b.end, weekends: weekends) : max(1, s.takesDays ?? 1),
           after: s.afterIds,
+          minutes: partDay(s, data),
           done: s.done,
           doneOn: s.doneAt == null ? b?.end : dayOf(s.doneAt!),
           due: s.dueAt,
@@ -271,10 +306,10 @@ List<CpItem> taskItems(Iterable<Task> tasks, AppData data) {
 CpResult? taskStepPath(Task t, AppData data) {
   final items = stepItems(t, data);
   if (items.where((i) => !i.done).isEmpty) return null;
-  final r = criticalPath(items, weekends: weekendsFor(t, data));
+  final r = criticalPath(items, weekends: weekendsFor(t, data), dayMinutes: workdayMinutes(data));
   final due = t.dueAt;
   if (due == null || dayOf(due).isBefore(r.finish)) return r;
-  return criticalPath(items, weekends: weekendsFor(t, data), anchor: due);
+  return criticalPath(items, weekends: weekendsFor(t, data), anchor: due, dayMinutes: workdayMinutes(data));
 }
 
 /// The critical path across [tasks], worked back from the latest due date among the ones that
@@ -296,9 +331,22 @@ CpResult? tasksPath(Iterable<Task> tasks, AppData data) {
 
 // --- Keeping each bar where its timing says ---
 
-/// Moves a bar so it starts on [start] (its start and due date together). Returns whether it moved.
+/// Moves a bar so it starts on [start]. Returns whether it moved.
+///
+/// Item 116: its due date is a deadline somebody set, so it never moves here: a bar with a length
+/// moves its start only (and shows late when it ends after the due date), one that is drawn from
+/// its due date stays. Nothing is planned in the past either: a bar still to start goes to today
+/// at the earliest, and one that has started stays. (Steps pushed later are the exception, below.)
 bool _startOn(Task t, TaskStep? s, DateTime start, AppData data) {
   final bar = s == null ? barFor(t, data) : stepBar(t, s, data);
+  final today = dayOf(DateTime.now());
+  if (start.isBefore(today)) {
+    if (bar == null || bar.start.isAfter(today)) {
+      start = _nextWork(today, weekendsFor(t, data));
+    } else if (!bar.start.isBefore(start)) {
+      return false;
+    }
+  }
   if (bar == null) {
     // No dates yet: a start, when it has a length.
     if (s != null && s.takesDays != null) {
@@ -311,14 +359,19 @@ bool _startOn(Task t, TaskStep? s, DateTime start, AppData data) {
     }
     return false;
   }
-  final days = daysBetween(bar.start, start);
-  if (days == 0) return false;
+  if (daysBetween(bar.start, start) == 0) return false;
   if (s == null) {
-    shiftDates(t, days);
+    if (t.dueAt != null && (t.milestone || t.takesDays == null)) return false;
+    t.startAt = start;
   } else {
-    if (s.startAt != null) s.startAt = addDays(s.startAt!, days);
-    if (s.dueAt != null) s.dueAt = addDays(s.dueAt!, days);
-    if (s.startAt == null && s.dueAt == null) s.startAt = start;
+    final due = s.dueAt;
+    if (due != null && s.takesDays == null) return false;
+    s.startAt = start;
+    // A step pushed past its due date takes it along, as when steps run late (item 85).
+    if (due != null && start.isAfter(bar.start) && data.ganttPush != GanttPush.never) {
+      final end = stepBar(t, s, data)!.end;
+      if (end.isAfter(dayOf(due))) s.dueAt = DateTime(end.year, end.month, end.day, due.hour, due.minute);
+    }
   }
   return true;
 }
@@ -359,18 +412,10 @@ int applyStepTimings(Task t, AppData data) {
     for (final i in order.reversed) {
       final s = i.step!;
       if (s.done || Timing.byId(s.timing) != Timing.alap) continue;
-      DateTime? limit;
-      var followers = false;
-      for (final f in t.steps) {
-        if (f.done || !f.afterIds.contains(s.id)) continue;
-        followers = true;
-        final fb = stepBar(t, f, data);
-        if (fb == null) continue;
-        final l = _prevWork(addDays(fb.start, -1), weekends);
-        if (limit == null || l.isBefore(limit)) limit = l;
-      }
-      if (!followers && t.dueAt != null) limit = _prevWork(t.dueAt!, weekends);
-      if (limit == null) continue;
+      final followers = t.steps.any((f) => !f.done && f.afterIds.contains(s.id));
+      final latest = followers ? stepLatestEnd(t, s, data) : t.dueAt;
+      if (latest == null) continue;
+      final limit = _prevWork(latest, weekends);
       final days = max(1, i.days);
       var start = workStart(limit, days, weekends: weekends);
       final earliest = stepEarliestStart(t, s, data);
@@ -383,6 +428,28 @@ int applyStepTimings(Task t, AppData data) {
     if (!any) break;
   }
   return moved.length;
+}
+
+/// Item 116: puts new dated steps on working days and works back from the ones after them (and
+/// from the task's due date), so a chain ends on time instead of being pushed past it.
+void fitStepsBack(Task t, List<TaskStep> steps, AppData data) {
+  final weekends = weekendsFor(t, data);
+  final due = t.dueAt == null ? null : _prevWork(t.dueAt!, weekends);
+  for (final s in steps) {
+    if (s.startAt != null) s.startAt = _prevWork(s.startAt!, weekends);
+  }
+  final order = _sorted([for (final s in steps) CpItem(task: t, step: s, start: null, days: 1, after: s.afterIds)]);
+  for (final i in order.reversed) {
+    final s = i.step!;
+    final start = s.startAt;
+    if (start == null) continue;
+    final end = stepBar(t, s, data)!.end;
+    var limit = stepLatestEnd(t, s, data);
+    if (due != null && !dayOf(start).isAfter(due) && (limit == null || limit.isAfter(due))) limit = due;
+    if (limit == null) continue;
+    limit = _prevWork(limit, weekends);
+    if (end.isAfter(limit)) s.startAt = workStart(limit, max(1, s.takesDays ?? 1), weekends: weekends);
+  }
 }
 
 /// The same for open tasks on the Gantt chart. Returns the tasks that moved.

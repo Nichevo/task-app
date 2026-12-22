@@ -62,7 +62,7 @@ class QuickDate {
 
     if (take(_relDay) case final m?) {
       final w = m.group(1)!.toLowerCase();
-      day = w.startsWith('to') && w != 'tomorrow' ? today : today.add(const Duration(days: 1));
+      day = w.startsWith('to') && w != 'tomorrow' ? today : DateTime(today.year, today.month, today.day + 1);
       if (w == 'tonight') hour ??= 20;
     } else if (take(_inN) case final m?) {
       final n = int.parse(m.group(1)!);
@@ -92,7 +92,7 @@ class QuickDate {
       var ahead = (target - today.weekday) % 7;
       if (ahead == 0) ahead = 7;
       if (m.group(1) != null && ahead < 7) ahead += 7;
-      day = today.add(Duration(days: ahead));
+      day = DateTime(today.year, today.month, today.day + ahead);
     }
 
     if (day == null && hour == null) return QuickDate(input.trim(), null);
@@ -100,7 +100,7 @@ class QuickDate {
       // Just a time: today if it's still to come, otherwise tomorrow.
       day = today;
       if (!DateTime(day.year, day.month, day.day, hour!, minute!).isAfter(now)) {
-        day = today.add(const Duration(days: 1));
+        day = DateTime(today.year, today.month, today.day + 1);
       }
     }
     final due = DateTime(day.year, day.month, day.day, hour ?? _defaultHour, minute ?? 0);

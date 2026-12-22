@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../models.dart';
 import '../day_plan.dart' show suggestDrive;
+import '../gantt.dart' show daysBetween;
 import '../pace.dart';
 import '../task_list.dart';
 import 'link_text.dart';
@@ -437,7 +438,7 @@ class _DetailsState extends State<_Details> {
 String shortWhen(DateTime d, DateTime now, {bool time = true}) {
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(d.year, d.month, d.day);
-  final diff = day.difference(today).inDays;
+  final diff = daysBetween(today, day);
   final hm = time ? DateFormat('HH:mm').format(d) : '';
   final String date;
   if (diff == 0) {
@@ -457,7 +458,7 @@ String shortWhen(DateTime d, DateTime now, {bool time = true}) {
 
 /// "in 8 days", "today", "2 days ago"...
 String daysFrom(DateTime d, DateTime now) {
-  final n = DateTime(d.year, d.month, d.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+  final n = daysBetween(now, d);
   if (n == 0) return 'today';
   if (n == 1) return 'tomorrow';
   if (n == -1) return 'yesterday';
