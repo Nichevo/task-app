@@ -28,6 +28,25 @@ enum HabitGoal {
 String dayKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Item 121: one unbroken stretch on the focus timer: when it started, whole minutes, and the
+/// focus mode it was in ([everythingId] for none).
+class FocusStretch {
+  const FocusStretch(this.start, this.minutes, {this.mode});
+
+  final DateTime start;
+  final int minutes;
+  final String? mode;
+
+  List<Object?> toJson() => [start.toIso8601String(), minutes, if (mode != null) mode];
+
+  static FocusStretch? tryParse(Object? j) {
+    if (j is! List || j.length < 2 || j[0] is! String || j[1] is! num) return null;
+    final start = DateTime.tryParse(j[0] as String);
+    if (start == null) return null;
+    return FocusStretch(start, (j[1] as num).toInt(), mode: j.length > 2 && j[2] is String ? j[2] as String : null);
+  }
+}
+
 /// A single task. Active tasks have [closedAt] == null.
 class Task {
   Task({
@@ -78,6 +97,7 @@ class Task {
     this.planDue,
     Set<String>? worked,
     Map<String, int>? focus,
+    List<FocusStretch>? focusLog,
     this.workedAt,
     this.habit = false,
     this.habitGoal = HabitGoal.daily,
@@ -97,6 +117,7 @@ class Task {
         alsoAfter = alsoAfter ?? [],
         worked = worked ?? {},
         focus = focus ?? {},
+        focusLog = focusLog ?? [],
         habitDays = habitDays ?? {1, 2, 3, 4, 5},
         habitPauses = habitPauses ?? [],
         moves = moves ?? [],
@@ -115,7 +136,7 @@ class Task {
     'stepsBoard', 'emails', 'ref', 'box', 'waiting', 'splitFrom', 'gantt', 'start', 'takes', 'takesMin', 'weekends',
     'alsoAfter', 'lag', 'milestone', 'progress', 'planStart', 'planDue', 'worked', 'wAt',
     'habit', 'hGoal', 'hTimes', 'hDays', 'hFree', 'hRemind', 'hPauses', 'dayPlan', 'slots', 'always', 'focus',
-    'where', 'driveBefore', 'driveAfter', 'tags', 'timing', 'deadline',
+    'where', 'driveBefore', 'driveAfter', 'tags', 'timing', 'deadline', 'focusLog',
   };
 
   final String id;
@@ -285,6 +306,10 @@ class Task {
 
   /// Item 102: minutes on the focus timer, by day (yyyy-MM-dd).
   final Map<String, int> focus;
+
+  /// Item 121: each unbroken stretch on the focus timer (from 1.14.3 on), oldest first, for the
+  /// analysis export. [focus] has the minutes of every version.
+  final List<FocusStretch> focusLog;
 
   /// Item 88: when today's day was last ticked as worked, so an undated task's colour can start
   /// again from that moment (the days in [worked] only hold the date).
@@ -518,6 +543,7 @@ class Task {
         if (planDue != null) 'planDue': planDue!.toIso8601String(),
         if (worked.isNotEmpty) 'worked': worked.toList()..sort(),
         if (focus.isNotEmpty) 'focus': focus,
+        if (focusLog.isNotEmpty) 'focusLog': [for (final f in focusLog) f.toJson()],
         if (workedAt != null) 'wAt': workedAt!.toIso8601String(),
         if (habit) 'habit': true,
         if (habit) 'hGoal': habitGoal.name,
@@ -584,6 +610,9 @@ class Task {
           for (final e in (j['focus'] as Map? ?? {}).entries)
             if (e.value is num) e.key as String: (e.value as num).toInt(),
         },
+        focusLog: [
+          for (final e in j['focusLog'] is List ? j['focusLog'] as List : const []) ?FocusStretch.tryParse(e),
+        ],
         workedAt: _date(j['wAt']),
         habit: j['habit'] as bool? ?? false,
         habitGoal: HabitGoal.values.where((g) => g.name == j['hGoal']).firstOrNull ?? HabitGoal.daily,

@@ -9,6 +9,9 @@ const csvHeader = ['Status', 'Position', 'Task', 'Notes', 'Category', 'Created',
 String _cell(String s) =>
     RegExp(r'[",\r\n]').hasMatch(s) ? '"${s.replaceAll('"', '""')}"' : s;
 
+/// One line of a CSV file.
+String csvLine(List<String> cells) => cells.map(_cell).join(',');
+
 String _date(DateTime? d) => d == null ? '' : csvDateFormat.format(d);
 
 String? _title(AppData data, String id) =>

@@ -9,6 +9,11 @@ class Release {
 }
 
 const releases = [
+  Release('1.14.3', 'December 2026', [
+    'Export for analysis: a new choice in the ⋮ menu saves one CSV file with a row per task, ready for pandas, R or Excel. It has the estimate and the real time (and how far off it was), focus minutes, sessions and modes, every date, steps, Day plan blocks, minutes per board stage and whether it was on time.',
+    'Finished tasks that were cleaned out of the archive are in it too, with what the statistics kept. You can leave task names out; notes, places, people and emails are never in it.',
+    'The focus timer now writes down each session with its start time and focus mode, so the export can show when you focus. Earlier sessions only have their minutes per day.',
+  ]),
   Release('1.14.2', 'December 2026', [
     'Plan my day splits long tasks: something longer than any free stretch now goes over several of them, in blocks of at least 30 minutes, instead of being left out. What doesn\'t fit is left for another day, and Plan my day on that day plans only the rest. Time you already spent on it (ticked blocks or the focus timer) is taken off.',
     'A task too big for one day leaves room for the others, unless it is due that day.',

@@ -2219,6 +2219,9 @@ class AppStore extends ChangeNotifier {
         changed(task: t);
       }
       focusNow = FocusTimer.tryParse(x.timer);
+      // Item 121: that stretch is written down again when it really ends.
+      final back = focusNow;
+      if (back != null) anyTask(data, back.taskId)?.focusLog.removeWhere((l) => l.start == back.runFrom);
       any = true;
     }
     return any;
@@ -2328,6 +2331,7 @@ class AppStore extends ChangeNotifier {
     });
     f.carry = secs;
     if (any) {
+      t.focusLog.add(FocusStretch(from, until.difference(from).inMinutes, mode: modeNow.mode?.id ?? everythingId));
       final newDay = !t.worked.contains(dayKey(until));
       // Kept while the timer moves on by itself, so it can be taken back (see [_rewindFocus]).
       final log = _focusCredits;

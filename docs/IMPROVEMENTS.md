@@ -2033,3 +2033,14 @@ Idea C from the December review. Planning a whole week at once is not built.
   each time), later that day and only when what it comes after is done or planned.
 - Settings: `planSplit`, `planMinBlock`, `planManySteps` in `helperPrefs`.
 - Tests: test/plan_split_test.dart.
+
+### 121: export for analysis (version 1.14.3)
+
+Idea D from the December review.
+
+- ⋮ menu, "Export for analysis": `buildMlCsv` (`lib/ml_export.dart`), one row per task; the columns
+  are described in docs/ML_EXPORT.md. Finished tasks gone from the archive come from `data.done`.
+- `Task.focusLog` ('focusLog'): each unbroken stretch on the focus timer with its start, minutes and
+  mode, written by `AppStore._creditFocus` from this version on.
+- Names can be left out; notes, places, people and emails never go in.
+- Tests: test/ml_export_test.dart.
