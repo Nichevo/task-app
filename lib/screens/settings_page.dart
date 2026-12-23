@@ -714,6 +714,34 @@ class _SettingsPageState extends State<SettingsPage> {
                   onPressed: () => _set(() => data.lunchStart = null),
                 ),
             ]),
+            // Item 120.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Split long tasks'),
+              subtitle: const Text('Something longer than any free stretch goes over several, and over the next days if needed'),
+              value: data.planSplit,
+              onChanged: (v) => _set(() => data.planSplit = v),
+            ),
+            if (data.planSplit)
+              Row(children: [
+                Expanded(child: Text('Shortest block', style: hint)),
+                DropdownButton<int>(
+                  value: const [15, 30, 45, 60, 90].contains(data.planMinBlock) ? data.planMinBlock : 30,
+                  items: [
+                    for (final m in const [15, 30, 45, 60, 90]) DropdownMenuItem(value: m, child: Text('$m min')),
+                  ],
+                  onChanged: (v) => _set(() => data.planMinBlock = v ?? 30),
+                ),
+              ]),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Several steps of a task'),
+              subtitle: const Text('Off: only the next open step of each task goes on a day'),
+              value: data.planManySteps,
+              onChanged: (v) => _set(() => data.planManySteps = v),
+            ),
           ]),
         ),
       SwitchListTile(

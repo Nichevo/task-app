@@ -9,6 +9,13 @@ class Release {
 }
 
 const releases = [
+  Release('1.14.2', 'December 2026', [
+    'Plan my day splits long tasks: something longer than any free stretch now goes over several of them, in blocks of at least 30 minutes, instead of being left out. What doesn\'t fit is left for another day, and Plan my day on that day plans only the rest. Time you already spent on it (ticked blocks or the focus timer) is taken off.',
+    'A task too big for one day leaves room for the others, unless it is due that day.',
+    'Ticking one part counts as worked on that day and keeps the task open; ticking the last part ticks it off. Parts are labelled, like "part 2 of 3".',
+    'Several steps of the same task can now go on one day, each after the one before it, with links between steps kept.',
+    'Both can be turned off, and the shortest block changed (15 to 90 minutes), in Settings, Smart helpers, Plan my day.',
+  ]),
   Release('1.14.1', 'December 2026', [
     'Deadlines: a task can have a deadline next to its due date. The deadline is the date it really has to be done by and never moves on its own. The due date then becomes the planned finish, which the Gantt chart can shift freely when something before it runs late or early.',
     'You are warned when the plan ends after the deadline: on the card, the task page, the board and the Gantt chart, where the deadline is a flag and the late days are red. Spare time on the critical path is counted to the deadline.',

@@ -110,6 +110,7 @@ void main() {
 
     test('says which tasks are too long for the day', () {
       final s = AppStore();
+      s.data.planSplit = false; // Item 120 splits them otherwise.
       final long = s.addTask('Weekly report')..estimate = 15 * 60;
       final short = s.addTask('Call')..estimate = 15;
       final tooLong = <Pick>[];

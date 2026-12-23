@@ -2015,3 +2015,21 @@ Idea B from the December review.
 - Gantt chart: a flag on the deadline, "Set deadlines" for all tasks shown
   (`AppStore.deadlinesFromDue`). Reminder ids: task base + 9 and + 10.
 - Tests: test/deadline_test.dart.
+
+### 120: Plan my day splits long tasks and plans several steps (version 1.14.2)
+
+Idea C from the December review. Planning a whole week at once is not built.
+
+- `planDay`: a pick longer than any free stretch of the day is spread over several, each block at
+  least `planMinBlock` (30 min) and no last bit shorter than that. One that needs more than the
+  whole day and isn't due by then gets half of the time first, and at the end what is left over.
+  `unfinished` says how much of what waits for another day.
+- `leftToPlan`: the length less the parts planned from that day on and the time worked (ticked
+  blocks or focus minutes, whichever is more). Something planned whole, by hand or not, is not
+  suggested for another day as well.
+- `TimeSlot.part` (in `extra`, so older versions keep it): more to do after this block. Ticking it,
+  or a step's block with later ones, gives `SlotTick.worked` and leaves the task or step open.
+- Steps: after a step is placed the next open one of its task joins the ranking (12 points lower
+  each time), later that day and only when what it comes after is done or planned.
+- Settings: `planSplit`, `planMinBlock`, `planManySteps` in `helperPrefs`.
+- Tests: test/plan_split_test.dart.

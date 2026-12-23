@@ -1637,7 +1637,7 @@ class AppStore extends ChangeNotifier {
   List<(Task, TimeSlot)> planPicks(List<PlannedPick> picks) {
     final out = <(Task, TimeSlot)>[];
     for (final p in picks) {
-      final s = TimeSlot.create(p.start, p.pick.minutes, stepId: p.pick.step?.id);
+      final s = TimeSlot.create(p.start, p.minutes, stepId: p.pick.step?.id)..part = p.more;
       p.pick.task.slots.add(s);
       p.pick.task.dayPlan = true;
       out.add((p.pick.task, s));
@@ -1681,6 +1681,14 @@ class AppStore extends ChangeNotifier {
     now ??= DateTime.now();
     s.doneAt = now;
     final step = s.stepId == null ? null : t.steps.where((x) => x.id == s.stepId).firstOrNull;
+    // Item 120: a part of a longer job, or one with more time planned later, leaves it open.
+    final later = (step == null ? t.ownSlots : t.slotsOf(step))
+        .any((x) => !identical(x, s) && x.doneAt == null && x.start.isAfter(s.start));
+    if (s.part || later) {
+      setWorked(t, now, true);
+      changed(task: t);
+      return SlotTick.worked;
+    }
     if (step != null) {
       if (!step.done) {
         step.done = true;
@@ -1690,12 +1698,6 @@ class AppStore extends ChangeNotifier {
       if (!t.worked.contains(dayKey(now))) setWorked(t, now, true);
       changed(task: t);
       return t.steps.every((x) => x.done) ? SlotTick.lastStep : SlotTick.step;
-    }
-    final later = t.ownSlots.any((x) => !identical(x, s) && x.doneAt == null && x.start.isAfter(s.start));
-    if (later) {
-      setWorked(t, now, true);
-      changed(task: t);
-      return SlotTick.worked;
     }
     if (t.closedAt == null) {
       final index = data.active.indexOf(t);
@@ -1709,7 +1711,9 @@ class AppStore extends ChangeNotifier {
   void untickSlot(Task t, TimeSlot s) {
     s.doneAt = null;
     final step = s.stepId == null ? null : t.steps.where((x) => x.id == s.stepId).firstOrNull;
-    if (step != null && step.done) {
+    // An earlier part didn't tick the step, so it doesn't untick it either (item 120).
+    final later = step != null && t.slotsOf(step).any((x) => x.doneAt != null && x.start.isAfter(s.start));
+    if (step != null && step.done && !s.part && !later) {
       step.done = false;
       _stepTicked(t, step);
       _timingsAfterTick(t);
@@ -3151,6 +3155,7 @@ class AppStore extends ChangeNotifier {
     for (final sl in t.slots) {
       if (sl.stepId != null && !added.any((x) => x.id == sl.stepId)) continue;
       kept.add(TimeSlot.create(sl.start, sl.minutes, stepId: sl.stepId ?? step.id, gapAfter: sl.gapAfter, shared: sl.shared)
+        ..part = sl.part
         ..doneAt = sl.doneAt);
     }
     if (kept.isNotEmpty) {
@@ -3351,7 +3356,9 @@ class AppStore extends ChangeNotifier {
             ..removeWhere((x) => x.stepId == null)
             ..addAll([
               for (final x in mine)
-                TimeSlot.create(x.start, x.minutes, gapAfter: x.gapAfter, shared: x.shared)..doneAt = x.doneAt,
+                TimeSlot.create(x.start, x.minutes, gapAfter: x.gapAfter, shared: x.shared)
+                  ..part = x.part
+                  ..doneAt = x.doneAt,
             ]);
           restored.dayPlan = true;
           changed(task: t);

@@ -450,7 +450,8 @@ class Task {
       for (final sl in slots) {
         if (sl.stepId != null && !newStep.containsKey(sl.stepId)) continue;
         next.slots.add(TimeSlot.create(shift(sl.start), sl.minutes,
-            stepId: sl.stepId == null ? null : newStep[sl.stepId], gapAfter: sl.gapAfter, shared: sl.shared));
+            stepId: sl.stepId == null ? null : newStep[sl.stepId], gapAfter: sl.gapAfter, shared: sl.shared)
+          ..part = sl.part);
       }
     }
     return next;
@@ -687,6 +688,11 @@ class TimeSlot {
   /// meeting when a new photo shows it moved. Kept in [extra] so older versions keep it too.
   String? get meetingId => extra['meeting'] as String?;
   set meetingId(String? id) => id == null ? extra.remove('meeting') : extra['meeting'] = id;
+
+  /// Item 120: only part of the work, with more to do after it: ticking it counts as worked on
+  /// that day and leaves the task or step open. Kept in [extra] too.
+  bool get part => extra['part'] == true;
+  set part(bool v) => v ? extra['part'] = true : extra.remove('part');
 
   Map<String, dynamic> toJson() => {
         ...extra,

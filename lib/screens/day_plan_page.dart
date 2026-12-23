@@ -307,13 +307,34 @@ class _DayPlanPageState extends State<DayPlanPage> {
   /// What the last plan left out because no free stretch is long enough for it (item 116).
   List<Pick> _tooLong = const [];
 
+  /// Item 120: what was only partly planned, and the minutes left for another day.
+  List<(Pick, int)> _unfinished = const [];
+
+  /// "Weekly report" is split over 3 blocks; 2 h is left for another day.
+  String? get _splitText {
+    final parts = <String, (String, int)>{};
+    for (final (t, sl) in _proposal ?? const <(Task, TimeSlot)>[]) {
+      final key = '${t.id}/${sl.stepId ?? ''}';
+      final name = t.steps.where((x) => x.id == sl.stepId).firstOrNull?.title ?? t.title;
+      parts[key] = (name, (parts[key]?.$2 ?? 0) + 1);
+    }
+    final left = {for (final (p, m) in _unfinished) '${p.task.id}/${p.step?.id ?? ''}': m};
+    final lines = [
+      for (final MapEntry(:key, value: (name, n)) in parts.entries)
+        if (n > 1 || left.containsKey(key))
+          '"$name" is ${n > 1 ? 'split over $n blocks' : 'partly planned'}'
+              '${left[key] == null ? '' : '; ${describeLength(left[key]!)} is left for another day'}.',
+    ];
+    return lines.isEmpty ? null : lines.join('\n');
+  }
+
   /// "Weekly report (10 h) is longer than any free stretch".
   String? get _tooLongText {
     if (_tooLong.isEmpty) return null;
     final p = _tooLong.first;
     final n = _tooLong.length - 1;
     return '"${p.title}" (${describeLength(p.minutes)})${n == 0 ? ' is' : ' and $n more are'} longer than any free stretch, '
-        'so not planned. Plan part of it by hand, or break it into steps.';
+        'so not planned. ${data.planSplit ? 'Plan part of it by hand' : 'Let Plan my day split long tasks in Settings, Smart helpers'}, or break it into steps.';
   }
 
   Future<void> _planMyDay(int attempt) async {
@@ -336,8 +357,10 @@ class _DayPlanPageState extends State<DayPlanPage> {
     }
     _dropProposal();
     final tooLong = <Pick>[];
-    final picks = planDay(data, _day, events: _events, attempt: attempt, tooLong: tooLong);
+    final unfinished = <(Pick, int)>[];
+    final picks = planDay(data, _day, events: _events, attempt: attempt, tooLong: tooLong, unfinished: unfinished);
     _tooLong = tooLong;
+    _unfinished = unfinished;
     if (picks.isEmpty) {
       setState(() => _proposal = null);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -368,6 +391,8 @@ class _DayPlanPageState extends State<DayPlanPage> {
             Text('${p.length} planned, ${describeLength(minutes)}', style: Theme.of(context).textTheme.titleMedium),
             Text('${describeLength(free)} left free. The new blocks have a dark edge until you keep them.',
                 style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            if (_splitText case final text?)
+              Padding(padding: const EdgeInsets.only(top: 4), child: Text(text, style: const TextStyle(fontSize: 12.5))),
             if (_tooLongText case final text?)
               Padding(padding: const EdgeInsets.only(top: 4), child: Text(text, style: const TextStyle(fontSize: 12.5))),
             const SizedBox(height: 8),
@@ -1230,6 +1255,15 @@ class _DayPlanPageState extends State<DayPlanPage> {
         ),
       );
 
+  /// Item 120: "part 2 of 3" on the blocks of something that was split ("part 2" while there is
+  /// more to plan after the last one).
+  String? _partLabel(PlanBlock b) {
+    final all = b.task.slots.where((x) => x.stepId == b.slot.stepId).toList()..sort((a, c) => a.start.compareTo(c.start));
+    if (!all.any((x) => x.part)) return null;
+    final n = all.indexWhere((x) => identical(x, b.slot)) + 1;
+    return all.last.part ? 'part $n' : 'part $n of ${all.length}';
+  }
+
   Widget _block(BuildContext context, PlanBlock b, double hh) {
     final c = _colour(b.task);
     final step = b.step;
@@ -1239,6 +1273,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
     final meta = [
       if (meeting) 'Work meeting',
       _times(b),
+      ?_partLabel(b),
       if (step == null && b.task.steps.isNotEmpty && b.inside.isEmpty) '${b.task.stepsDone} of ${b.task.steps.length} steps',
       if (b.task.dueAt != null && b.task.dueAt!.isBefore(DateTime.now()) && b.task.closedAt == null) 'overdue',
     ].join(' · ');
@@ -1949,7 +1984,9 @@ class _DayPlanPageState extends State<DayPlanPage> {
         }
       case SlotTick.worked:
         messenger.showSnackBar(SnackBar(
-          content: const Text('Counted as worked on today. More time is planned for it later.'),
+          content: Text(b.slot.part && !t.slots.any((x) => x.stepId == b.slot.stepId && x.doneAt == null)
+              ? 'Counted as worked on today. This was part of it, so it stays open.'
+              : 'Counted as worked on today. More time is planned for it later.'),
           action: SnackBarAction(label: 'Undo', onPressed: () => store.untickSlot(t, b.slot)),
         ));
       case SlotTick.done:
