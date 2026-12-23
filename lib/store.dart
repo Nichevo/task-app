@@ -1230,7 +1230,7 @@ class AppStore extends ChangeNotifier {
     }
     Task? next;
     if (t.repeat != null) {
-      next = t.nextRepeat(now);
+      next = t.nextRepeat(now, early: data.earlyTick);
       // The next one goes back on the board at the start.
       if (next != null && t.kanban && data.stages.isNotEmpty) {
         _move(next, data.stages.first, MoveHow.repeat, at: now, locate: false);

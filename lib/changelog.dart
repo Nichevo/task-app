@@ -9,6 +9,10 @@ class Release {
 }
 
 const releases = [
+  Release('1.13.11', 'December 2026', [
+    'Repeats: ticking a repeating task off well before it is due (more than half a round early, like a monthly task three weeks ahead) no longer pushes it a whole round on. The next one stays due on the same date. Ticked closer to the date, like a weekly task the day before, it still moves on to the next week.',
+    'Settings, List, "Ticking a repeating task off early": keep the date, count a round from the day you ticked it, or always move on as before.',
+  ]),
   Release('1.13.10', 'December 2026', [
     'Fixed, Gantt chart: changing one task could move another task\'s due date, even into the past. A due date you set now stays, unless something before it is moved later and the chart is set to push what follows. Dates that were already moved by this can\'t be put back by the app, so glance over the due dates of linked tasks once.',
     'Fixed, repeats: "the 31st" and dates moved off a weekend go back to their own day the next month instead of drifting. The next round keeps its steps\' dates, lengths, links and timing, and skipping moves them along too. Skip is no longer offered on the last round of a series that ends.',

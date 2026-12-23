@@ -391,7 +391,13 @@ class HomePageState extends State<HomePage> {
   void _complete(Task t) {
     final index = data.active.indexOf(t);
     final spawned = store.complete(t);
-    _snack(spawned == null ? 'Archived "${t.title}"' : 'Archived "${t.title}". Next one due ${dateTimeFmt.format(spawned.dueAt!)}',
+    _snack(
+        spawned == null
+            ? 'Archived "${t.title}"'
+            : spawned.dueAt == t.dueAt
+                // Item 117: ticked well before it was due, the date stays.
+                ? 'Done early. "${t.title}" is still next due ${dateTimeFmt.format(spawned.dueAt!)}'
+                : 'Archived "${t.title}". Next one due ${dateTimeFmt.format(spawned.dueAt!)}',
         () => store.uncomplete(t, index, spawned));
   }
 

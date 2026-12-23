@@ -1963,3 +1963,18 @@ Other
 
 - Tests: test/review_dec_gantt_test.dart, test/review_dec_other_test.dart. Kotlin and Swift are
   compiled by GitHub Actions only.
+
+### 117: ticking a repeating task off early (version 1.13.11)
+
+Asked for: a monthly task ticked off weeks early jumped a whole month, but a weekly task ticked
+the day before should still move on to next week.
+
+- A tick more than half a round before the due date (`Repeat.isEarly`: fixed schedules of two
+  days or more) belongs to the round before. Settings, List, "Ticking a repeating task off early"
+  (`AppData.earlyTick`) says what happens then: Keep the date (default; the next one is due on the
+  same day), Count from the tick (a round after the day it was done, `Repeat.fromTick`) or Always
+  move on (as before).
+- Ticked in the last half of the round it always moves on. Repeats counted from when done, and
+  Skip, are unchanged. The tick still counts towards "after N times".
+- The list's snackbar says "Done early … is still next due …" when the date stays.
+- Tests: test/early_tick_test.dart.

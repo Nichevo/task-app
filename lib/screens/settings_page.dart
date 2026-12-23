@@ -1226,6 +1226,27 @@ class _SettingsPageState extends State<SettingsPage> {
               value: data.starredTop,
               onChanged: (v) => _set(() => data.starredTop = v),
             ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ticking a repeating task off early'),
+              subtitle: Text('${switch (data.earlyTick) {
+                EarlyTick.keepDate => 'More than half a round before it is due (a monthly task three weeks early): '
+                    'the next one is still due on the same date.',
+                EarlyTick.fromTick => 'More than half a round before it is due: the next one is a round after '
+                    'the day you ticked it.',
+                EarlyTick.moveOn => 'The next one is always a round after the due date, however early you tick it.',
+              }} Ticked closer to the date (a weekly task the day before), it moves on to the next round. '
+                  'Repeats counted from when done are not affected.'),
+              trailing: DropdownButton<EarlyTick>(
+                value: data.earlyTick,
+                items: const [
+                  DropdownMenuItem(value: EarlyTick.keepDate, child: Text('Keep the date')),
+                  DropdownMenuItem(value: EarlyTick.fromTick, child: Text('Count from the tick')),
+                  DropdownMenuItem(value: EarlyTick.moveOn, child: Text('Always move on')),
+                ],
+                onChanged: (v) => _set(() => data.earlyTick = v ?? EarlyTick.keepDate),
+              ),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Quick filters above the list'),
