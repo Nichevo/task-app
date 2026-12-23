@@ -46,7 +46,7 @@ void main() {
       final bins = s.data.active[1]
         ..dueAt = DateTime(2030, 1, 7, 9)
         ..repeat = const Repeat(unit: RepeatUnit.week);
-      final next = s.complete(bins)!;
+      final next = s.complete(bins, at: DateTime(2030, 1, 6, 20))!;
       expect(s.data.active.map((t) => t.title), ['a', 'Bins', 'c']);
       expect(s.data.active[1], same(next));
       expect(next.dueAt, bins.dueAt!.add(const Duration(days: 7)));

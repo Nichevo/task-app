@@ -364,10 +364,14 @@ class Task {
   }
 
   /// A fresh copy for the next time a repeating task comes round.
-  Task? nextRepeat(DateTime completedAt) {
+  /// Item 117: [early] says what a tick well before the due date does (see [EarlyTick]).
+  Task? nextRepeat(DateTime completedAt, {EarlyTick early = EarlyTick.moveOn}) {
     final r = repeat!;
+    final due = dueAt;
+    final (nextDue, rule) = due != null && early != EarlyTick.moveOn && r.isEarly(due, completedAt)
+        ? (early == EarlyTick.keepDate ? (due, r) : r.fromTick(due, completedAt))
+        : r.next(due: due, completedAt: completedAt);
     // Item 114 F: a series with an end stops there.
-    final (nextDue, rule) = r.next(due: dueAt, completedAt: completedAt);
     if (!r.allows(nextDue)) return null;
     final next = Task.create(title)
       ..notes = notes
@@ -1667,6 +1671,13 @@ enum ListSort { manual, due, age, newest, categoryDue }
 /// [keepSort]: the sort always stays; a drag only changes the category.
 enum DragInSort { auto, handMade, keepSort }
 
+/// Item 117: what ticking a fixed-schedule repeating task off more than half a round before its
+/// due date does (Settings, List). [keepDate]: the next one is still due on that date, so a
+/// monthly task done three weeks early doesn't skip a month. [fromTick]: the next one is a round
+/// after the day it was done. [moveOn]: the next one is a round after the due date (as before).
+/// Ticked in the last half of the round (a weekly task the day before), it always moves on.
+enum EarlyTick { keepDate, fromTick, moveOn }
+
 /// Item 96: how Kanban cards are shaded to show work done and time left (Settings, Kanban board).
 /// [fill]: the done share of the card in full colour, the rest pale, a strip for time left.
 /// [bars]: two labelled bars, work done and time left. [pace]: one bar with a tick for time
@@ -1839,6 +1850,25 @@ class Repeat {
       next = _step(next, day);
     }
     return (_workday(next), _onDay(DateTime(next.year, next.month, next.day), _byMonthRule ? null : day));
+  }
+
+  /// Item 117: whether a tick at [at] comes more than half a round before [due], so it belongs to
+  /// the round before rather than this one. Only fixed schedules of two days or more; a weekly
+  /// task ticked the day before is not early.
+  bool isEarly(DateTime due, DateTime at) {
+    if (fromCompletion) return false;
+    int days(DateTime a, DateTime b) =>
+        DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+    final round = days(due, next(due: due, completedAt: due).$1);
+    return round >= 2 && days(at, due) * 2 > round;
+  }
+
+  /// Item 117: the next due date counted a round on from the day of [at], at [due]'s time of day.
+  (DateTime, Repeat) fromTick(DateTime due, DateTime at) {
+    final base = DateTime(at.year, at.month, at.day, due.hour, due.minute);
+    var next = _workday(_step(base));
+    if (!next.isAfter(due)) next = this.next(due: due, completedAt: due).$1;
+    return (next, _onDay(null, null));
   }
 
   static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
@@ -2055,6 +2085,7 @@ class AppData {
     this.sort = ListSort.due,
     this.starredTop = true,
     this.dragInSort = DragInSort.auto,
+    this.earlyTick = EarlyTick.keepDate,
     this.showQuickFilters = true,
     List<KanbanStage>? stages,
     this.kanbanDone = KanbanDone.ask,
@@ -2172,6 +2203,9 @@ class AppData {
 
   /// What dragging a task does when the list is sorted.
   DragInSort dragInSort;
+
+  /// Item 117: what ticking a repeating task off well before it is due does.
+  EarlyTick earlyTick;
 
   /// Show the row of quick filter chips (All, Today, Next 7 days, ...) above the list.
   bool showQuickFilters;
@@ -2408,7 +2442,7 @@ class AppData {
   static const _known = {
     'version', 'newestApp', 'hoursToRed', 'colourByDue', 'archiveKeepDays', 'categories',
     'groupByCategory', 'collapsed', 'focusNext30', 'weeklyReview', 'weeklyDay', 'weeklyAt', 'sort',
-    'starredTop', 'dragInSort', 'showQuickFilters', 'stages', 'kanbanDone', 'kanbanHideFromList', 'boardSortLikeList', 'cardShading', 'stepShading', 'skips', 'helpers', 'helperPrefs', 'helperTimes',
+    'starredTop', 'dragInSort', 'earlyTick', 'showQuickFilters', 'stages', 'kanbanDone', 'kanbanHideFromList', 'boardSortLikeList', 'cardShading', 'stepShading', 'skips', 'helpers', 'helperPrefs', 'helperTimes',
     'ganttWeekends', 'ganttPush', 'ganttStartOnProgress', 'dayPlan',
     'defaultRemindBefore', 'templates', 'done', 'autoCategory', 'eventSuggest', 'eventCalendars',
     'dismissedEvents', 'eventDays', 'overdueMode', 'overdueAt', 'nudgeHours', 'quietStart', 'quietEnd',
@@ -2435,6 +2469,7 @@ class AppData {
         'sort': sort.name,
         'starredTop': starredTop,
         if (dragInSort != DragInSort.auto) 'dragInSort': dragInSort.name,
+        if (earlyTick != EarlyTick.keepDate) 'earlyTick': earlyTick.name,
         'showQuickFilters': showQuickFilters,
         'stages': stages.map((s) => s.toJson()).toList(),
         'kanbanDone': kanbanDone.name,
@@ -2545,6 +2580,7 @@ class AppData {
         sort: _enum(ListSort.values, j['sort'], ListSort.manual),
         starredTop: j['starredTop'] as bool? ?? true,
         dragInSort: _enum(DragInSort.values, j['dragInSort'], DragInSort.auto),
+        earlyTick: _enum(EarlyTick.values, j['earlyTick'], EarlyTick.keepDate),
         showQuickFilters: j['showQuickFilters'] as bool? ?? true,
         stages: j['stages'] is List
             ? [for (final s in j['stages'] as List) KanbanStage.fromJson(s as Map<String, dynamic>)]
@@ -2797,6 +2833,7 @@ AppData mergeData(AppData a, AppData b) {
     sort: settingsFrom.sort,
     starredTop: settingsFrom.starredTop,
     dragInSort: settingsFrom.dragInSort,
+    earlyTick: settingsFrom.earlyTick,
     showQuickFilters: settingsFrom.showQuickFilters,
     stages: _mergeById(settingsFrom.stages, olderSettings.stages, (c) => c.id, deleted),
     kanbanDone: settingsFrom.kanbanDone,
