@@ -4,10 +4,13 @@ import 'models.dart';
 
 final csvDateFormat = DateFormat('yyyy-MM-dd HH:mm');
 
-const csvHeader = ['Status', 'Position', 'Task', 'Notes', 'Category', 'Created', 'Due', 'Closed', 'Starred', 'Repeats', 'Steps', 'Source', 'Estimate (min)', 'Stage', 'Emails', 'Matrix box', 'Waiting on', 'Gantt', 'Start', 'Takes (days)', 'Count weekends', 'Milestone', 'Progress (%)', 'Comes after', 'Tags'];
+const csvHeader = ['Status', 'Position', 'Task', 'Notes', 'Category', 'Created', 'Due', 'Closed', 'Starred', 'Repeats', 'Steps', 'Source', 'Estimate (min)', 'Stage', 'Emails', 'Matrix box', 'Waiting on', 'Gantt', 'Start', 'Takes (days)', 'Count weekends', 'Milestone', 'Progress (%)', 'Comes after', 'Tags', 'Deadline'];
 
 String _cell(String s) =>
     RegExp(r'[",\r\n]').hasMatch(s) ? '"${s.replaceAll('"', '""')}"' : s;
+
+/// One line of a CSV file.
+String csvLine(List<String> cells) => cells.map(_cell).join(',');
 
 String _date(DateTime? d) => d == null ? '' : csvDateFormat.format(d);
 
@@ -44,6 +47,7 @@ String buildCsv(AppData data) {
         t.progress?.toString() ?? '',
         [for (final id in t.afterIds) ?_title(data, id)].join('; '),
         t.tags.join('; '),
+        _date(t.deadline),
       ];
   final rows = <List<String>>[
     csvHeader,

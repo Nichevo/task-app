@@ -179,7 +179,7 @@ class HomeWidgets {
               'title': t.title,
               'cat': data.category(t.categoryId)?.id,
               'start': t.colourStart(now).millisecondsSinceEpoch,
-              'due': t.dueAt?.millisecondsSinceEpoch,
+              'due': t.dueBy?.millisecondsSinceEpoch,
               'locked': data.isLocked(t),
               'star': t.starred,
               if (focusOn(t, now) case final m when m > 0) 'focusToday': m,

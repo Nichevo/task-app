@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'day_plan.dart';
 import 'estimates.dart';
-import 'gantt.dart' show daysBetween, stepsBefore;
+import 'gantt.dart' show daysBetween, stepsBefore, takesHours, workdayMinutes;
 import 'models.dart';
 import 'native.dart' show CalendarEvent;
 import 'widgets/task_colors.dart' show ageProgress;
@@ -33,12 +33,16 @@ class Pick {
   }
 }
 
-/// A planned suggestion: [pick] at [start].
+/// A planned suggestion: [pick] at [start]. A long one can have several (item 120).
 class PlannedPick {
-  PlannedPick(this.pick, this.start);
+  PlannedPick(this.pick, this.start, {int? minutes, this.more = false}) : minutes = minutes ?? pick.minutes;
   final Pick pick;
   final DateTime start;
-  DateTime get end => start.add(Duration(minutes: pick.minutes));
+  final int minutes;
+
+  /// Part of the work, with more to do after it.
+  bool more;
+  DateTime get end => start.add(Duration(minutes: minutes));
 }
 
 DateTime _d(DateTime t) => DateTime(t.year, t.month, t.day);
@@ -63,18 +67,20 @@ TaskStep? nextStep(Task t, [AppData? data]) {
 (double, List<String>) scoreTask(AppData data, Task t, DateTime now) {
   var score = 0.0;
   final why = <String>[];
-  final due = t.dueAt;
+  final due = t.dueBy;
   if (due != null) {
+    // Item 119: say when it is the deadline that presses.
+    final last = due == t.deadline && due != t.dueAt;
     final days = daysBetween(now, due);
     if (due.isBefore(now)) {
       score += 100 + min(30, -days * 3);
-      why.add('Overdue');
+      why.add(last ? 'Past its deadline' : 'Overdue');
     } else if (days == 0) {
       score += 80;
-      why.add('Due today');
+      why.add(last ? 'Deadline today' : 'Due today');
     } else if (days <= 7) {
       score += 60 - days * 6;
-      why.add(days == 1 ? 'Due tomorrow' : 'Due in $days days');
+      why.add('${last ? 'Deadline' : 'Due'} ${days == 1 ? 'tomorrow' : 'in $days days'}');
     } else {
       score += max(0, 15 - days / 3);
     }
@@ -140,6 +146,16 @@ extension PlanPrefs on AppData {
   /// Lunch, minutes after midnight; null start = no lunch kept.
   int? get lunchStart => helperPrefs.containsKey('lunchStart') ? (helperPrefs['lunchStart'] as num?)?.toInt() : 12 * 60;
   set lunchStart(int? v) => helperPrefs['lunchStart'] = v;
+  /// Item 120: whether something longer than any free stretch is split over several, and the
+  /// shortest block worth planning for it.
+  bool get planSplit => helperPrefs['planSplit'] as bool? ?? true;
+  set planSplit(bool v) => helperPrefs['planSplit'] = v;
+  int get planMinBlock => (helperPrefs['planMin'] as num?)?.toInt() ?? 30;
+  set planMinBlock(int v) => helperPrefs['planMin'] = v;
+
+  /// Item 120: whether more than one step of the same task can go on a day.
+  bool get planManySteps => helperPrefs['planSteps'] as bool? ?? true;
+  set planManySteps(bool v) => helperPrefs['planSteps'] = v;
   int get lunchMinutes => (helperPrefs['lunchLen'] as num?)?.toInt() ?? 60;
   set lunchMinutes(int v) => helperPrefs['lunchLen'] = v;
 
@@ -148,13 +164,61 @@ extension PlanPrefs on AppData {
   set nowUsesPlace(bool v) => helperPrefs['nowPlace'] = v;
 }
 
+/// Item 120: how long [t] (or [step]) still needs, less what is planned from [day] on and what
+/// was already worked; 0 when all of it is planned. Its whole length also when that is more than
+/// a working day, if long ones are split.
+int leftToPlan(AppData data, Task t, TaskStep? step, DateTime day, DateTime now,
+    {double Function(String? categoryId)? factors}) {
+  final snap = max(5, data.dayPlan.snap);
+  var need = pickMinutes(data, t, step, now, factors: factors);
+  if (data.planSplit) {
+    final hours = step == null
+        ? (t.estimate == null ? takesHours(t.takesDays, t.takesMinutes, data) : null)
+        : takesHours(step.takesDays, step.takesMinutes, data);
+    if (hours != null && hours > workdayMinutes(data)) {
+      need = (hours * (factors ?? estimateFactors(data, now))(t.categoryId) / snap).round() * snap;
+    }
+  }
+  final slots = step == null ? t.ownSlots : t.slotsOf(step);
+  final from = _d(day.isBefore(now) ? day : now);
+  final ahead = slots.where((s) => s.doneAt == null && !s.start.isBefore(from));
+  var left = need;
+  // What was done in ticked blocks or the focus timer (which may be the same time).
+  var worked = slots.where((s) => s.doneAt != null).fold(0, (a, s) => a + s.minutes);
+  if (step == null && t.estimate != null) worked = max(worked, t.focus.values.fold(0, (a, m) => a + m));
+  if (worked > 0) left = max(min(need, data.planMinBlock), need - worked);
+  // One set by hand is all of it, however long; parts of a long one leave the rest.
+  if (ahead.isNotEmpty) {
+    if (ahead.every((s) => !s.part) || !data.planSplit) return 0;
+    left -= ahead.fold(0, (a, s) => a + s.minutes);
+    if (left < snap) return 0;
+  }
+  return max(snap, (left / snap).ceil() * snap);
+}
+
+/// Item 120: the first open step of [t] that isn't planned yet ([ends]: the planned ones and when
+/// each ends) and only waits for steps that are.
+TaskStep? _stepToPlan(AppData data, Task t, Map<String, DateTime> ends) {
+  for (final s in t.steps) {
+    if (s.done || ends.containsKey(s.id)) continue;
+    if (stepsBefore(t, s).any((b) => !b.done && !ends.containsKey(b.id))) continue;
+    if (s.placed && t.boardSteps.contains(s) && isBlockedStage(data, s.stageId)) continue;
+    return s;
+  }
+  return null;
+}
+
 /// Item 114 C: fills [day]'s free working time with the most important open tasks and steps,
 /// best first, each in the first free stretch it fits. Leaves [AppData.planLeaveFree] of the
 /// free time free and keeps lunch. [attempt] > 0 tries a different mix (Try again). Nothing is
 /// saved: the caller plans the result. [tooLong] is given the picks that no free stretch of the
 /// day is long enough for (item 116).
+///
+/// Item 120: one longer than any free stretch is split over several, in blocks of at least
+/// [AppData.planMinBlock]; [unfinished] is given the ones only partly planned with the minutes
+/// left for another day. After a step the next one of its task can follow, later in the day.
 List<PlannedPick> planDay(AppData data, DateTime day,
-    {DateTime? now, List<CalendarEvent> events = const [], int attempt = 0, List<Pick>? tooLong}) {
+    {DateTime? now, List<CalendarEvent> events = const [], int attempt = 0, List<Pick>? tooLong, List<(Pick, int)>? unfinished}) {
   now ??= DateTime.now();
   final layout = layoutDay(data, day, events: events);
   final snap = max(5, data.dayPlan.snap);
@@ -184,38 +248,144 @@ List<PlannedPick> planDay(AppData data, DateTime day,
   final total = free.fold(0, (a, x) => a + x.$2.difference(x.$1).inMinutes);
   var budget = (total * (1 - data.planLeaveFree)).round();
   final longest = free.fold(0, (a, x) => max(a, x.$2.difference(x.$1).inMinutes));
+  final split = data.planSplit;
+  final least = max(snap, (data.planMinBlock / snap).ceil() * snap);
+  final factors = estimateFactors(data, now);
   // Already planned on this day: not again.
   final planned = {
     for (final b in layout.all) '${b.task.id}/${b.step?.id ?? ''}',
   };
-  var picks = rankPicks(data, day.isAfter(now) ? DateTime(day.year, day.month, day.day, 9) : now,
-          hidden: (t) => planHides(data, t, now: now))
-      .where((p) => !planned.contains('${p.task.id}/${p.step?.id ?? ''}') && !planned.contains('${p.task.id}/'))
-      .toList();
+  final at = day.isAfter(now) ? DateTime(day.year, day.month, day.day, 9) : now;
+  // When each planned step ends, by task, so the ones after it go later.
+  final ends = <String, Map<String, DateTime>>{};
+  Pick? pickOf(Task t, double score, List<String> why) {
+    if (t.steps.every((s) => s.done)) {
+      if (planned.contains('${t.id}/')) return null;
+      final left = leftToPlan(data, t, null, day, now!, factors: factors);
+      return left == 0 ? null : Pick(t, null, left, score, why);
+    }
+    final done = ends.putIfAbsent(t.id, () => {});
+    while (true) {
+      final s = _stepToPlan(data, t, done);
+      if (s == null || planned.contains('${t.id}/')) return null;
+      final left = leftToPlan(data, t, s, day, now!, factors: factors);
+      if (left > 0 && !planned.contains('${t.id}/${s.id}')) return Pick(t, s, left, score, why);
+      if (!data.planManySteps) return null;
+      // Planned already: the next one can come after it.
+      final from = _d(day);
+      done[s.id] = t.slotsOf(s).where((x) => x.doneAt == null && !x.start.isBefore(from)).fold(from, (a, x) => x.end.isAfter(a) ? x.end : a);
+    }
+  }
+
+  var picks = [
+    for (final p in rankPicks(data, at, hidden: (t) => planHides(data, t, now: now)))
+      ?pickOf(p.task, p.score, p.why),
+  ];
   if (attempt > 0) {
     // A different mix: the order shaken among picks of about the same weight.
     final rnd = Random(attempt);
-    picks = [for (final p in picks) (p, p.score + rnd.nextDouble() * 40)].toList()
-        .sorted((a, b) => b.$2.compareTo(a.$2))
-        .map((x) => x.$1)
-        .toList();
+    picks = [for (final p in picks) Pick(p.task, p.step, p.minutes, p.score + rnd.nextDouble() * 40, p.why)]
+        .sorted((a, b) => b.score.compareTo(a.score));
   }
+  bool splits(Pick p) => split && p.minutes > longest && p.minutes >= 2 * least && longest >= least;
   // Said even when the day is full before their turn; on a day without free time everything is.
-  if (longest > 0) tooLong?.addAll(picks.where((p) => p.minutes > longest));
+  if (longest > 0) tooLong?.addAll(picks.where((p) => p.minutes > longest && !splits(p)));
   final out = <PlannedPick>[];
-  for (final p in picks) {
-    if (budget < snap) break;
-    if (p.minutes > budget + snap) continue;
-    final i = free.indexWhere((x) => x.$2.difference(x.$1).inMinutes >= p.minutes);
-    if (i < 0) continue;
+  // Takes [m] minutes at [start] out of the stretch [i]. Returns how many stretches it leaves.
+  int take(int i, DateTime start, int m) {
     final (s, e) = free[i];
-    out.add(PlannedPick(p, s));
-    budget -= p.minutes;
-    final next = s.add(Duration(minutes: p.minutes + gap));
-    free[i] = (next, e);
-    if (!next.isBefore(e)) free.removeAt(i);
+    final next = start.add(Duration(minutes: m + gap));
+    final rest = [
+      if (start.difference(s).inMinutes >= snap) (s, start.subtract(Duration(minutes: gap))),
+      if (next.isBefore(e)) (next, e),
+    ].where((x) => x.$2.isAfter(x.$1)).toList();
+    free.replaceRange(i, i + 1, rest);
+    budget -= m;
+    return rest.length;
+  }
+
+  // Where something can start in a stretch, no sooner than [after], and how long it has there.
+  (DateTime, int) room((DateTime, DateTime) x, DateTime? after) {
+    final start = after == null || !after.isAfter(x.$1) ? x.$1 : snapUp(after, snap);
+    return (start, x.$2.difference(start).inMinutes);
+  }
+
+  // Spreads [need] minutes of [p] over the stretches, at most [cap] of them. Returns what is left.
+  int spread(Pick p, int need, int cap, DateTime? after, List<PlannedPick> parts) {
+    for (var i = 0; i < free.length && need > 0 && min(budget, cap) >= least;) {
+      final (start, length) = room(free[i], after);
+      var m = min(need, min(length, min(budget, cap)) ~/ snap * snap);
+      // No last bit too short to be worth it.
+      if (m < need && need - m < least) m = need - least;
+      if (m < least) {
+        i++;
+        continue;
+      }
+      parts.add(PlannedPick(p, start, minutes: m, more: true));
+      need -= m;
+      cap -= m;
+      i += take(i, start, m);
+    }
+    return need;
+  }
+
+  // What can't be done that day even with all of it, and isn't due by then, gets half of it at
+  // first, and at the end what the rest doesn't use.
+  final share = budget ~/ 2;
+  final whole = budget;
+  final tomorrow = DateTime(day.year, day.month, day.day + 1);
+  final big = <(Pick, int, DateTime?)>[];
+  while (picks.isNotEmpty && budget >= snap) {
+    final p = picks.removeAt(0);
+    final steps = ends[p.task.id];
+    final after = p.step == null || steps == null || steps.isEmpty
+        ? null
+        : steps.values.reduce((a, b) => a.isAfter(b) ? a : b).add(Duration(minutes: gap));
+    final parts = <PlannedPick>[];
+    if (splits(p)) {
+      final due = p.task.dueBy;
+      final waits = p.minutes > whole && (due == null || !due.isBefore(tomorrow));
+      final need = spread(p, p.minutes, waits ? share : budget, after, parts);
+      if (need > 0) {
+        big.add((p, need, after));
+        out.addAll(parts);
+        continue;
+      }
+      parts.last.more = false;
+    } else {
+      if (p.minutes > budget + snap) continue;
+      final i = free.indexWhere((x) => room(x, after).$2 >= p.minutes);
+      if (i < 0) continue;
+      final (start, _) = room(free[i], after);
+      take(i, start, p.minutes);
+      parts.add(PlannedPick(p, start));
+    }
+    out.addAll(parts);
+    // The next step of the same task, a little less pressing than this one.
+    if (p.step == null || !data.planManySteps) continue;
+    steps![p.step!.id] = parts.last.end;
+    final next = pickOf(p.task, p.score - 12, p.why);
+    if (next == null) continue;
+    final i = picks.indexWhere((x) => x.score < next.score);
+    picks.insert(i < 0 ? picks.length : i, next);
+  }
+  for (final (p, need, after) in big) {
+    final left = spread(p, need, budget, after, out);
+    final mine = out.where((x) => identical(x.pick, p)).toList()..sort((a, b) => a.start.compareTo(b.start));
+    if (mine.isEmpty) continue;
+    if (left > 0) {
+      unfinished?.add((p, left));
+    } else {
+      mine.last.more = false;
+    }
   }
   out.sort((a, b) => a.start.compareTo(b.start));
+  // Two parts with only the gap between them are one.
+  for (var i = out.length - 1; i > 0; i--) {
+    final a = out[i - 1], b = out[i];
+    if (!a.more || !identical(a.pick, b.pick) || b.start.difference(a.end).inMinutes > gap) continue;
+    out.replaceRange(i - 1, i + 1, [PlannedPick(a.pick, a.start, minutes: b.end.difference(a.start).inMinutes, more: b.more)]);
+  }
   return out;
 }
 

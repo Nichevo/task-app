@@ -285,6 +285,8 @@ class Reminders {
       data.done.length,
       data.archived.length,
       for (final t in data.active)
+        if (t.deadline != null) [t.id, t.title, t.deadline!.toIso8601String(), t.dueAt?.toIso8601String()],
+      for (final t in data.active)
         if (t.dueAt != null)
           [t.id, t.title, t.dueAt!.toIso8601String(), t.remindBefore, t.snoozedUntil?.toIso8601String()],
       for (final t in data.active)
@@ -334,6 +336,14 @@ class Reminders {
       return true;
     }
 
+    // Item 119: a deadline that isn't the due date too is told the day before and when it comes.
+    for (final t in data.active) {
+      final last = t.deadline;
+      if (last == null || last == t.dueAt || budget <= 0) continue;
+      final base = taskBase(t.id);
+      add(base + 9, last, 'Deadline now', t.title, t, ReminderKind.due);
+      add(base + 10, DateTime(last.year, last.month, last.day - 1, last.hour, last.minute), 'Deadline tomorrow', t.title, t, ReminderKind.due);
+    }
     for (final t in data.active) {
       final due = t.dueAt;
       if (due == null) continue;

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../csv_export.dart';
+import '../ml_export.dart';
 import '../csv_import.dart';
 import '../day_plan.dart' show TrayItem, describeLength;
 import '../input_parse.dart';
@@ -846,6 +847,7 @@ class HomePageState extends State<HomePage> {
               'paste' => _pasteList(),
               'photo' => importPhoto(context, store),
               'csv' => exportCsv(context, store),
+              'ml' => exportMl(context, store),
               'import' => importCsv(context, store),
               'sync' => store.sync(),
               'settings' => _open(context, SettingsPage(store: store)),
@@ -882,6 +884,7 @@ class HomePageState extends State<HomePage> {
               if (Native.supported) const PopupMenuItem(value: 'photo', child: Text('Photo of a list')),
               const PopupMenuItem(value: 'import', child: Text('Import from CSV')),
               const PopupMenuItem(value: 'csv', child: Text('Export to CSV')),
+              const PopupMenuItem(value: 'ml', child: Text('Export for analysis')),
               const PopupMenuDivider(),
               if (store.dropbox != null)
                 const PopupMenuItem(value: 'sync', child: Text('Sync with Dropbox now')),
@@ -1584,6 +1587,66 @@ Future<void> exportCsv(BuildContext context, AppStore store) async {
     messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
   }
   await _exportEmails(store, messenger);
+}
+
+/// Item 121: one file with a row per task for data projects, after asking whether names go in.
+Future<void> exportMl(BuildContext context, AppStore store) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final titles = await showDialog<bool>(context: context, builder: (_) => MlExportDialog(data: store.data));
+  if (titles == null) return;
+  final name = 'task_data_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv';
+  try {
+    final saved = await FilePicker.saveFile(
+      dialogTitle: 'Export for analysis',
+      fileName: name,
+      bytes: Uint8List.fromList(utf8.encode('\uFEFF${buildMlCsv(store.data, titles: titles)}')),
+      mimeType: 'text/csv',
+    );
+    if (saved != null) messenger.showSnackBar(SnackBar(content: Text('Exported $name')));
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+  }
+}
+
+/// What the analysis export holds; gives back whether task names go in, or null when cancelled.
+class MlExportDialog extends StatefulWidget {
+  const MlExportDialog({super.key, required this.data});
+
+  final AppData data;
+
+  @override
+  State<MlExportDialog> createState() => _MlExportDialogState();
+}
+
+class _MlExportDialogState extends State<MlExportDialog> {
+  bool _titles = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = mlCounts(widget.data);
+    return AlertDialog(
+      title: const Text('Export for analysis'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('One CSV file with a row per task: estimate and real time, focus sessions and modes, dates, '
+            'steps, board stages and whether it was on time. Ready for pandas, R or Excel.'),
+        const SizedBox(height: 8),
+        Text('${n.rows} task${n.rows == 1 ? '' : 's'}, ${n.finished} finished, '
+            '${n.timed} with both an estimate and a real time.'),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text('Include task names'),
+          subtitle: const Text('Notes, places, people and emails are never in it'),
+          value: _titles,
+          onChanged: (v) => setState(() => _titles = v ?? true),
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, _titles), child: const Text('Export')),
+      ],
+    );
+  }
 }
 
 /// Emails kept on tasks go in a file of their own (item 63), and so do Day plan times (item 101).

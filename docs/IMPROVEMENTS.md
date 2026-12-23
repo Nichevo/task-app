@@ -1978,3 +1978,69 @@ the day before should still move on to next week.
   Skip, are unchanged. The tick still counts towards "after N times".
 - The list's snackbar says "Done early … is still next due …" when the date stays.
 - Tests: test/early_tick_test.dart.
+
+### 118: public holidays (version 1.14.0)
+
+Idea A from the December review.
+
+- `lib/holidays.dart`: `nzHolidays(year, region)` by rule (Easter, days moved off a weekend, the
+  Matariki dates set by law to 2052, each region's anniversary day) and `cnHolidays(year)`: the
+  State Council's dates for 2026 and 2027 (`_cnAnnounced`; add each new year when it is announced,
+  in November), then the usual days marked "expected" up to 2040. Weekends worked to make up for a
+  Chinese holiday are not kept. Checked against date.nager.at and the Python `holidays` package.
+- Settings, Public holidays: off, only show or days off per country (`HolidayPrefs`:
+  `nzHolidayUse` default days off, `cnHolidayUse` default off, `nzRegion` default Auckland), synced
+  with the other options in `helperPrefs`.
+- `Holidays` holds the choice in force (`AppStore.data` and the setters put it there), as
+  `Repeat` and the Gantt arithmetic don't have the settings.
+- Days off: `isDayOff` in gantt.dart wherever weekends don't count; `Repeat` with skip weekends or
+  the last working day. A weekly repeat moved off a holiday remembers its day (`planned`).
+- Tests: test/holidays_test.dart; test/flutter_test_config.dart turns New Zealand's days off for
+  the other tests, as many of them plan from today's date.
+
+### 119: a deadline next to the planned finish (version 1.14.1)
+
+Idea B from the December review.
+
+- `Task.deadline` ('deadline' in the file), only ever set by hand. With one, `dueAt` is the planned
+  finish; without one `dueAt` is both, as before (and still never moved, item 116).
+- `Task.finalDue` (deadline, else due) is what a task is held to: lateness on the chart, slack,
+  as late as possible, pace, on time in the statistics, repeats. `Task.dueBy` (whichever comes
+  first) is what makes it urgent: filters, colours, suggestions, focus modes, widgets.
+- gantt.dart: `movePlanTo` moves bar and planned finish in both directions, `finishWithBar` keeps
+  the planned finish at the bar's end, `deadlineTrouble` says what is wrong. A planned finish
+  picked by hand moves the bar there and fixes it (`AppStore._barToDue`).
+- Repeats and Skip step on from the deadline; the planned finish keeps its distance, and a plan
+  that ended late starts on time in the next round.
+- Gantt chart: a flag on the deadline, "Set deadlines" for all tasks shown
+  (`AppStore.deadlinesFromDue`). Reminder ids: task base + 9 and + 10.
+- Tests: test/deadline_test.dart.
+
+### 120: Plan my day splits long tasks and plans several steps (version 1.14.2)
+
+Idea C from the December review. Planning a whole week at once is not built.
+
+- `planDay`: a pick longer than any free stretch of the day is spread over several, each block at
+  least `planMinBlock` (30 min) and no last bit shorter than that. One that needs more than the
+  whole day and isn't due by then gets half of the time first, and at the end what is left over.
+  `unfinished` says how much of what waits for another day.
+- `leftToPlan`: the length less the parts planned from that day on and the time worked (ticked
+  blocks or focus minutes, whichever is more). Something planned whole, by hand or not, is not
+  suggested for another day as well.
+- `TimeSlot.part` (in `extra`, so older versions keep it): more to do after this block. Ticking it,
+  or a step's block with later ones, gives `SlotTick.worked` and leaves the task or step open.
+- Steps: after a step is placed the next open one of its task joins the ranking (12 points lower
+  each time), later that day and only when what it comes after is done or planned.
+- Settings: `planSplit`, `planMinBlock`, `planManySteps` in `helperPrefs`.
+- Tests: test/plan_split_test.dart.
+
+### 121: export for analysis (version 1.14.3)
+
+Idea D from the December review.
+
+- ⋮ menu, "Export for analysis": `buildMlCsv` (`lib/ml_export.dart`), one row per task; the columns
+  are described in docs/ML_EXPORT.md. Finished tasks gone from the archive come from `data.done`.
+- `Task.focusLog` ('focusLog'): each unbroken stretch on the focus timer with its start, minutes and
+  mode, written by `AppStore._creditFocus` from this version on.
+- Names can be left out; notes, places, people and emails never go in.
+- Tests: test/ml_export_test.dart.

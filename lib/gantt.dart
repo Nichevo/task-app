@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:intl/intl.dart';
 
+import 'holidays.dart';
 import 'models.dart';
 
 /// Item 72: the Gantt chart's arithmetic, kept apart from the screens so it can be tested.
@@ -10,25 +11,37 @@ DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 bool isWeekend(DateTime d) => d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
 
+/// Item 118: a weekend or a public holiday that counts as a day off (Settings, Public holidays).
+bool isDayOff(DateTime d) => isWeekend(d) || Holidays.isOff(d);
+
+/// [d], or the first working day after it when it is a day off.
+DateTime onWorkday(DateTime d) {
+  var x = d;
+  while (isDayOff(x)) {
+    x = addDays(x, 1);
+  }
+  return x;
+}
+
 /// Calendar days from [a] to [b] (both taken as whole days); negative when [b] is earlier.
 int daysBetween(DateTime a, DateTime b) =>
     DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n, d.hour, d.minute);
 
-/// The last day of [days] days of work starting on [start]. Without [weekends], Saturdays and
-/// Sundays are skipped (a start on a weekend begins on the Monday).
+/// The last day of [days] days of work starting on [start]. Without [weekends], weekends and
+/// public holidays are skipped (a start on a weekend begins on the Monday).
 DateTime workEnd(DateTime start, int days, {required bool weekends}) {
   var d = dayOf(start);
   if (!weekends) {
-    while (isWeekend(d)) {
+    while (isDayOff(d)) {
       d = addDays(d, 1);
     }
   }
   var left = max(days, 1) - 1;
   while (left > 0) {
     d = addDays(d, 1);
-    if (weekends || !isWeekend(d)) left--;
+    if (weekends || !isDayOff(d)) left--;
   }
   return d;
 }
@@ -37,14 +50,14 @@ DateTime workEnd(DateTime start, int days, {required bool weekends}) {
 DateTime workStart(DateTime end, int days, {required bool weekends}) {
   var d = dayOf(end);
   if (!weekends) {
-    while (isWeekend(d)) {
+    while (isDayOff(d)) {
       d = addDays(d, -1);
     }
   }
   var left = max(days, 1) - 1;
   while (left > 0) {
     d = addDays(d, -1);
-    if (weekends || !isWeekend(d)) left--;
+    if (weekends || !isDayOff(d)) left--;
   }
   return d;
 }
@@ -53,7 +66,7 @@ DateTime workStart(DateTime end, int days, {required bool weekends}) {
 int workDays(DateTime start, DateTime end, {required bool weekends}) {
   var n = 0;
   for (var d = dayOf(start); !d.isAfter(dayOf(end)); d = addDays(d, 1)) {
-    if (weekends || !isWeekend(d)) n++;
+    if (weekends || !isDayOff(d)) n++;
   }
   return max(n, 1);
 }
@@ -88,6 +101,8 @@ class GanttBar {
   final Task task;
   final DateTime start;
   final DateTime end;
+
+  /// The date it is held to: the task's deadline, or its due date when it has none.
   final DateTime? due;
   final bool guessedStart;
 
@@ -102,11 +117,14 @@ class GanttBar {
 
 /// The bar for [t], or null when it has neither a start nor a due date ("Needs dates").
 GanttBar? barFor(Task t, AppData data) {
-  final due = t.dueAt == null ? null : dayOf(t.dueAt!);
+  // Item 119: drawn to its planned finish, and held to its deadline when it has one.
+  final plan = t.dueAt ?? t.deadline;
+  final due = plan == null ? null : dayOf(plan);
+  final last = t.finalDue == null ? null : dayOf(t.finalDue!);
   final weekends = weekendsFor(t, data);
   if (t.milestone) {
     final day = due ?? (t.startAt == null ? null : dayOf(t.startAt!));
-    return day == null ? null : GanttBar(t, day, day, due: due);
+    return day == null ? null : GanttBar(t, day, day, due: last);
   }
   final start = t.startAt == null ? null : dayOf(t.startAt!);
   if (start != null) {
@@ -116,12 +134,12 @@ GanttBar? barFor(Task t, AppData data) {
         : due != null && !due.isBefore(start)
             ? due
             : start;
-    return GanttBar(t, start, end, due: due);
+    return GanttBar(t, start, end, due: last);
   }
   if (due != null) {
     final takes = t.takesDays;
     return GanttBar(t, takes == null ? due : workStart(due, takes, weekends: weekends), due,
-        due: due, guessedStart: true);
+        due: last, guessedStart: true);
   }
   return null;
 }
@@ -406,8 +424,42 @@ Map<Task, int> pushPlan(Task t, AppData data) {
   return out;
 }
 
-/// Moves [t]'s start and due date by [days] (its time of day stays).
+// --- Deadlines (item 119) ---
+
+DateTime _onDayOf(DateTime day, DateTime time) => DateTime(day.year, day.month, day.day, time.hour, time.minute);
+
+/// With a deadline of its own, [t]'s due date is its planned finish: puts it where the bar ends.
+void finishWithBar(Task t, AppData data) {
+  if (!t.gantt || t.deadline == null || t.milestone || t.startAt == null || t.takesDays == null) return;
+  t.dueAt = _onDayOf(barFor(t, data)!.end, t.dueAt ?? t.deadline!);
+}
+
+/// Moves the bar and planned finish of [t], which has a deadline of its own, so it starts on
+/// [start] and takes as many days of work as now.
+void movePlanTo(Task t, DateTime start, AppData data) {
+  final bar = barFor(t, data)!;
+  final weekends = weekendsFor(t, data);
+  final end = t.milestone ? start : workEnd(start, workDays(bar.start, bar.end, weekends: weekends), weekends: weekends);
+  if (t.startAt != null || !t.milestone && bar.length > 1) t.startAt = dayOf(start);
+  t.dueAt = _onDayOf(end, t.dueAt ?? t.deadline!);
+}
+
+/// What is wrong with [t]'s deadline, or null: it has passed, or the plan ends after it.
+String? deadlineTrouble(Task t, AppData data, DateTime now) {
+  final last = t.deadline;
+  if (last == null || t.closedAt != null) return null;
+  if (last.isBefore(now)) return 'The deadline has passed';
+  var end = t.dueAt;
+  final bar = t.gantt ? barFor(t, data) : null;
+  if (bar != null && (end == null || bar.end.isAfter(end))) end = bar.end;
+  if (end == null || !end.isAfter(last)) return null;
+  final days = daysBetween(last, end);
+  return days == 0 ? 'Planned to finish later that day' : 'Planned to finish $days day${days == 1 ? '' : 's'} after the deadline';
+}
+
+/// Moves [t]'s start and due date by [days] (its time of day stays). A deadline stays put.
 void shiftDates(Task t, int days) {
+  if (t.deadline != null) t.dueAt ??= t.deadline;
   if (t.startAt != null) t.startAt = addDays(t.startAt!, days);
   if (t.dueAt != null) t.dueAt = addDays(t.dueAt!, days);
 }

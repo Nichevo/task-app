@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../gantt.dart' show addDays, daysBetween;
+import '../gantt.dart' show addDays, daysBetween, deadlineTrouble;
+import '../holidays.dart';
 import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
@@ -70,6 +71,13 @@ class _CalendarPageState extends State<CalendarPage> {
         if (due == null || st.done || due.isBefore(from) || !due.isBefore(to)) continue;
         out.putIfAbsent(_dayOf(due), () => []).add(_Due(t, false, step: st));
       }
+    }
+    // Item 119: deadlines that are on another day than the due date.
+    for (final t in data.active.where(data.inMode)) {
+      final last = t.deadline;
+      if (last == null || last.isBefore(from) || !last.isBefore(to)) continue;
+      if (t.dueAt != null && _dayOf(t.dueAt!) == _dayOf(last)) continue;
+      out.putIfAbsent(_dayOf(last), () => []).add(_Due(t, false, deadline: last));
     }
     for (final l in out.values) {
       l.sort((a, b) => a.when.compareTo(b.when));
@@ -187,6 +195,7 @@ class _CalendarPageState extends State<CalendarPage> {
     final selected = day == _day;
     final outside = dim && day.month != _month.month;
     final overdue = items.any((d) => !d.faded && d.when.isBefore(now));
+    final holiday = Holidays.nameOf(day);
     return DragTarget<Task>(
       onWillAcceptWithDetails: (d) => true,
       onAcceptWithDetails: (d) => _moveTo(d.data, day),
@@ -215,6 +224,13 @@ class _CalendarPageState extends State<CalendarPage> {
                 color: outside ? Theme.of(context).disabledColor : (overdue ? const Color(0xFFC62828) : null),
               ),
             ),
+            if (holiday != null)
+              Text(
+                holiday,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 8, color: outside ? Theme.of(context).disabledColor : Theme.of(context).colorScheme.tertiary),
+              ),
             if (items.isNotEmpty)
               Wrap(spacing: 2, children: [
                 for (final d in items.take(4))
@@ -243,7 +259,7 @@ class _CalendarPageState extends State<CalendarPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
         child: Row(children: [
-          Expanded(child: Text(DateFormat('EEEE d MMMM').format(_day), style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(child: Text([DateFormat('EEEE d MMMM').format(_day), ?Holidays.nameOf(_day)].join(' · '), style: Theme.of(context).textTheme.titleMedium)),
           TextButton.icon(
             icon: const Icon(Icons.view_day_outlined, size: 18),
             label: const Text('Day plan'),
@@ -257,7 +273,15 @@ class _CalendarPageState extends State<CalendarPage> {
                 textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).hintColor)))
             : ListView(children: [
                 for (final d in items)
-                  if (d.step case final st?)
+                  if (d.deadline case final last?)
+                    ListTile(
+                      leading: const Icon(Icons.flag),
+                      title: Text(d.task.title),
+                      subtitle: Text(['Deadline ${DateFormat('HH:mm').format(last)}', ?deadlineTrouble(d.task, data, now)].join(' · ')),
+                      onTap: () => Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => TaskPage(store: store, task: d.task))),
+                    )
+                  else if (d.step case final st?)
                     ListTile(
                       leading: Checkbox(value: st.done, onChanged: (_) => store.toggleStep(d.task, st)),
                       title: Text(st.title),
@@ -307,13 +331,16 @@ class _CalendarPageState extends State<CalendarPage> {
 }
 
 class _Due {
-  const _Due(this.task, this.faded, {this.step});
+  const _Due(this.task, this.faded, {this.step, this.deadline});
   final Task task;
 
   /// Set when it is one of [task]'s steps with its own date (item 61), not the task itself.
   final TaskStep? step;
 
-  DateTime get when => step?.dueAt ?? task.dueAt!;
+  /// Item 119: set when it is [task]'s deadline.
+  final DateTime? deadline;
+
+  DateTime get when => deadline ?? step?.dueAt ?? task.dueAt!;
 
   /// A future occurrence of a repeating task, not the task itself.
   final bool faded;

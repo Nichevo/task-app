@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 
+import 'holidays.dart';
 import 'models.dart';
 import 'modes.dart' show everythingId;
 
@@ -14,14 +15,22 @@ String _n(int n, String one, [String? many]) => '$n ${n == 1 ? one : (many ?? '$
 
 /// When a daily helper comes on [day], or null when not that day. With [DailyAt.follow] and a
 /// mode schedule, only days with a scheduled mode count; [end] then puts it at the end of that
-/// day's last scheduled mode (the wrap up), unless the set time is later.
+/// day's last scheduled mode (the wrap up), unless the set time is later. Item 118: one that never
+/// comes on a weekend stays away on a public holiday too.
 DateTime? dailyTime(AppData data, DailyAt set, DateTime day, {bool end = false}) {
   final at = DateTime(day.year, day.month, day.day, set.at ~/ 60, set.at % 60);
   final slots = [
     for (final s in data.modeSchedule)
       if (s.day == day.weekday && s.mode != everythingId) s,
   ];
-  if (set.follow && data.modeSchedule.isNotEmpty) {
+  final byModes = set.follow && data.modeSchedule.isNotEmpty;
+  if (Holidays.isOff(day) &&
+      !(byModes
+          ? data.modeSchedule.any((s) => s.day >= DateTime.saturday && s.mode != everythingId)
+          : set.days.any((d) => d >= DateTime.saturday))) {
+    return null;
+  }
+  if (byModes) {
     if (slots.isEmpty) return null;
     if (!end) return at;
     final last = slots.map((s) => s.end).reduce((a, b) => a > b ? a : b);
@@ -59,6 +68,12 @@ List<Task> dueOn(AppData data, DateTime day) => [
         if (!t.habit && t.dueAt != null && _sameDay(t.dueAt!, day)) t,
     ];
 
+/// Item 119: open tasks with their deadline on [day] that aren't due that day as well.
+List<Task> deadlinesOn(AppData data, DateTime day) => [
+      for (final t in data.active)
+        if (!t.habit && t.deadline != null && _sameDay(t.deadline!, day) && !(t.dueAt != null && _sameDay(t.dueAt!, day))) t,
+    ];
+
 /// Open tasks (not habits) due before [day] started.
 List<Task> overdueBefore(AppData data, DateTime day) => [
       for (final t in data.active)
@@ -71,6 +86,7 @@ List<Task> overdueBefore(AppData data, DateTime day) => [
   final meetings = items.where((i) => i.meeting).length;
   final planned = items.where((i) => !i.meeting).length;
   final due = dueOn(data, at);
+  final deadlines = deadlinesOn(data, at);
   final overdue = overdueBefore(data, at);
   final first = items.where((i) => !i.start.isBefore(at)).firstOrNull;
   final day = DateFormat('EEEE').format(at);
@@ -79,10 +95,12 @@ List<Task> overdueBefore(AppData data, DateTime day) => [
       : '$day: ${[if (meetings > 0) _n(meetings, 'meeting'), if (planned > 0) '$planned planned'].join(', ')}';
   String names(List<Task> ts) => ts.take(3).map((t) => t.title).join(', ') + (ts.length > 3 ? '…' : '');
   final body = [
+    if (Holidays.nameOf(at) case final h?) '$h today.',
     if (first != null) 'First up: ${first.title} at ${_hm(first.start)}.',
+    if (deadlines.isNotEmpty) 'Deadline today: ${names(deadlines)}.',
     if (due.isNotEmpty) 'Due today: ${names(due)}.',
     if (overdue.isNotEmpty) '${_n(overdue.length, 'task')} overdue.',
-    if (first == null && due.isEmpty && overdue.isEmpty) 'Nothing due today.',
+    if (first == null && due.isEmpty && deadlines.isEmpty && overdue.isEmpty) 'Nothing due today.',
   ].join(' ');
   return (title, body);
 }

@@ -7,10 +7,10 @@ import 'models.dart';
 
 /// When a bar should happen. Stored as [Task.timing] / [TaskStep.timing] by [id].
 enum Timing {
-  asap('asap', 'As soon as possible', 'Starts right after what it comes after ends, and moves earlier when that finishes early. Its due date stays.'),
+  asap('asap', 'As soon as possible', 'Starts right after what it comes after ends, and moves earlier when that finishes early. Its deadline stays.'),
   alap('alap', 'As late as possible', 'Ends right before what comes after it needs it (uses up the spare time).'),
   fixed('fixed', 'Start on a date', 'Stays where you put it. Warns if what it comes after isn\'t done.'),
-  finishBy('finishBy', 'Must finish by', 'Works back from its due date to the latest start.');
+  finishBy('finishBy', 'Must finish by', 'Works back from its deadline or due date to the latest start.');
 
   const Timing(this.id, this.label, this.hint);
   final String id;
@@ -118,7 +118,7 @@ class CpResult {
 
 DateTime _nextWork(DateTime d, bool weekends) {
   var x = dayOf(d);
-  while (!weekends && isWeekend(x)) {
+  while (!weekends && isDayOff(x)) {
     x = addDays(x, 1);
   }
   return x;
@@ -126,7 +126,7 @@ DateTime _nextWork(DateTime d, bool weekends) {
 
 DateTime _prevWork(DateTime d, bool weekends) {
   var x = dayOf(d);
-  while (!weekends && isWeekend(x)) {
+  while (!weekends && isDayOff(x)) {
     x = addDays(x, -1);
   }
   return x;
@@ -138,7 +138,7 @@ int workGap(DateTime a, DateTime b, {required bool weekends}) {
   if (b.isBefore(a)) return -workGap(b, a, weekends: weekends);
   var n = 0;
   for (var d = addDays(dayOf(a), 1); !d.isAfter(dayOf(b)); d = addDays(d, 1)) {
-    if (weekends || !isWeekend(d)) n++;
+    if (weekends || !isDayOff(d)) n++;
   }
   return n;
 }
@@ -296,18 +296,18 @@ List<CpItem> taskItems(Iterable<Task> tasks, AppData data) {
           lag: t.lagDays ?? 0,
           done: t.closedAt != null,
           doneOn: t.closedAt == null ? null : dayOf(t.closedAt!),
-          due: t.dueAt,
+          due: t.finalDue,
         ),
   ];
 }
 
-/// The critical path of [t]'s steps, worked back from the task's due date when it has one and
+/// The critical path of [t]'s steps, worked back from the task's deadline or due date when it has one and
 /// that is after the finish (so spare time shows).
 CpResult? taskStepPath(Task t, AppData data) {
   final items = stepItems(t, data);
   if (items.where((i) => !i.done).isEmpty) return null;
   final r = criticalPath(items, weekends: weekendsFor(t, data), dayMinutes: workdayMinutes(data));
-  final due = t.dueAt;
+  final due = t.finalDue;
   if (due == null || dayOf(due).isBefore(r.finish)) return r;
   return criticalPath(items, weekends: weekendsFor(t, data), anchor: due, dayMinutes: workdayMinutes(data));
 }
@@ -337,6 +337,8 @@ CpResult? tasksPath(Iterable<Task> tasks, AppData data) {
 /// moves its start only (and shows late when it ends after the due date), one that is drawn from
 /// its due date stays. Nothing is planned in the past either: a bar still to start goes to today
 /// at the earliest, and one that has started stays. (Steps pushed later are the exception, below.)
+///
+/// Item 119: a task with a deadline of its own moves freely, its planned finish with it.
 bool _startOn(Task t, TaskStep? s, DateTime start, AppData data) {
   final bar = s == null ? barFor(t, data) : stepBar(t, s, data);
   final today = dayOf(DateTime.now());
@@ -360,7 +362,9 @@ bool _startOn(Task t, TaskStep? s, DateTime start, AppData data) {
     return false;
   }
   if (daysBetween(bar.start, start) == 0) return false;
-  if (s == null) {
+  if (s == null && t.deadline != null) {
+    movePlanTo(t, start, data);
+  } else if (s == null) {
     if (t.dueAt != null && (t.milestone || t.takesDays == null)) return false;
     t.startAt = start;
   } else {
@@ -465,6 +469,11 @@ Set<Task> applyTaskTimings(AppData data) {
       final t = i.task;
       final timing = Timing.byId(t.timing);
       if (timing == Timing.finishBy) {
+        if (t.deadline != null && t.dueAt != t.deadline) {
+          t.dueAt = t.deadline;
+          moved.add(t);
+          any = true;
+        }
         if (t.dueAt != null && t.takesDays != null && t.startAt != null && !t.milestone) {
           t.startAt = null;
           moved.add(t);
@@ -496,7 +505,7 @@ Set<Task> applyTaskTimings(AppData data) {
         final l = _prevWork(addDays(fb.start, -1 - (f.lagDays ?? 0)), weekends);
         if (limit == null || l.isBefore(limit)) limit = l;
       }
-      if (!followers && t.dueAt != null) limit = _prevWork(t.dueAt!, weekends);
+      if (!followers && t.finalDue != null) limit = _prevWork(t.finalDue!, weekends);
       if (limit == null) continue;
       var start = workStart(limit, workDays(bar.start, bar.end, weekends: weekends), weekends: weekends);
       final earliest = earliestStart(t, data);

@@ -1,7 +1,8 @@
 import 'dart:math';
 
 import 'day_plan.dart' show planLength;
-import 'gantt.dart' show workdayMinutes;
+import 'gantt.dart' show addDays, workdayMinutes;
+import 'holidays.dart';
 import 'models.dart';
 
 /// Item 115: the week and month widgets (A, B, G, H, I, J) with a second city's clock.
@@ -110,6 +111,21 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
         'min': planLength(data, t),
       });
     }
+    // Item 119: a deadline on another day than the due date.
+    final last = t.deadline;
+    if (last != null && (due == null || dayKey(last) != dayKey(due))) {
+      final over = last.isBefore(today);
+      if (!over || due == null || !due.isBefore(today)) {
+        add(over ? today : last, {
+          'id': t.id,
+          'title': 'Deadline: ${t.title}',
+          if (!over) 'at': last.millisecondsSinceEpoch,
+          if (over) 'over': true,
+          'kind': 'task',
+          'min': 0,
+        });
+      }
+    }
     for (final s in t.steps) {
       final sd = s.dueAt ?? s.startAt;
       if (s.done || sd == null) continue;
@@ -135,6 +151,10 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
       'kind': 'meet',
       'min': e.allDay ? 0 : e.end.difference(e.start).inMinutes,
     });
+  }
+  // Item 118: public holidays, shown like an all-day meeting.
+  for (var d = from; d.isBefore(to); d = addDays(d, 1)) {
+    if (Holidays.nameOf(d) case final name?) add(d, {'id': 'holiday', 'title': name, 'kind': 'meet', 'min': 0});
   }
   items.sort((a, b) {
     final c = (a['day'] as String).compareTo(b['day'] as String);

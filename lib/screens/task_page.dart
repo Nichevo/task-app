@@ -320,22 +320,34 @@ class _TaskPageState extends State<TaskPage> {
   }
 
   Future<void> _pickDue() async {
+    final due = await _pickDate(task.dueAt);
+    if (due != null) setState(() => widget.store.setDue(task, due));
+  }
+
+  /// Item 119: the date it really has to be done by.
+  Future<void> _pickDeadline() async {
+    final last = await _pickDate(task.finalDue, help: 'What is the deadline?');
+    if (last != null) setState(() => widget.store.setDeadline(task, last));
+  }
+
+  /// A day and a time, starting from [from] (tomorrow at 17:00 when null).
+  Future<DateTime?> _pickDate(DateTime? from, {String? help}) async {
     final now = DateTime.now();
-    final initial = task.dueAt ?? now.add(const Duration(days: 1));
+    final initial = from ?? now.add(const Duration(days: 1));
     final date = await showDatePicker(
       context: context,
+      helpText: help,
       initialDate: initial,
       firstDate: DateTime(now.year - 5),
       lastDate: DateTime(now.year + 10),
     );
-    if (date == null || !mounted) return;
+    if (date == null || !mounted) return null;
     final time = await showTimePicker(
       context: context,
-      initialTime: task.dueAt != null ? TimeOfDay.fromDateTime(initial) : const TimeOfDay(hour: 17, minute: 0),
+      initialTime: from != null ? TimeOfDay.fromDateTime(initial) : const TimeOfDay(hour: 17, minute: 0),
     );
-    if (time == null) return;
-    setState(() => task.dueAt = DateTime(date.year, date.month, date.day, time.hour, time.minute));
-    widget.store.changed(task: task);
+    if (time == null) return null;
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
   AppData get data => widget.store.data;
@@ -433,7 +445,7 @@ class _TaskPageState extends State<TaskPage> {
   Future<void> _editRepeat() async {
     final r = await showDialog<Repeat>(
       context: context,
-      builder: (_) => RepeatDialog(initial: task.repeat, due: task.dueAt),
+      builder: (_) => RepeatDialog(initial: task.repeat, due: task.finalDue),
     );
     if (r != null) _update(() => task.repeat = r);
   }
@@ -840,7 +852,7 @@ class _TaskPageState extends State<TaskPage> {
           }),
         ListTile(
           leading: const Icon(Icons.event),
-          title: const Text('Due'),
+          title: Text(task.deadline == null ? 'Due' : 'Planned finish'),
           subtitle: Text(task.dueAt == null ? 'Tap to set a due date' : dateTimeFmt.format(task.dueAt!)),
           onTap: _pickDue,
           trailing: task.dueAt == null
@@ -854,6 +866,28 @@ class _TaskPageState extends State<TaskPage> {
                   },
                 ),
         ),
+        // Item 119.
+        if (!task.habit && (task.deadline != null || task.dueAt != null && !archived))
+          Builder(builder: (context) {
+            final last = task.deadline;
+            final trouble = deadlineTrouble(task, data, DateTime.now());
+            return ListTile(
+              leading: Icon(Icons.flag_outlined, color: trouble == null ? null : Theme.of(context).colorScheme.error),
+              title: const Text('Deadline'),
+              subtitle: last == null
+                  ? const Text('None: the due date is the deadline. Set one to let the planned finish move')
+                  : Text([dateTimeFmt.format(last), ?trouble].join('\n'),
+                      style: trouble == null ? null : TextStyle(color: Theme.of(context).colorScheme.error)),
+              onTap: archived ? null : _pickDeadline,
+              trailing: last == null || archived
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear deadline',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () => setState(() => widget.store.setDeadline(task, null)),
+                    ),
+            );
+          }),
         if (task.dueAt != null && !archived)
           ListTile(
             leading: const Icon(Icons.notifications_none),
@@ -1417,7 +1451,7 @@ class _TaskPageState extends State<TaskPage> {
               padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),
               child: Text(
                 bar.late
-                    ? 'Expected to finish ${fmt.format(bar.end)}, ${bar.lateDays} day${bar.lateDays == 1 ? '' : 's'} after it\'s due'
+                    ? 'Expected to finish ${fmt.format(bar.end)}, ${bar.lateDays} day${bar.lateDays == 1 ? '' : 's'} after ${task.deadline != null ? 'the deadline' : 'it\'s due'}'
                     : 'Expected to finish ${fmt.format(bar.end)}',
                 style: TextStyle(color: bar.late ? theme.colorScheme.error : null),
               ),

@@ -16,6 +16,7 @@ import '../critical_path.dart' show Timing, TimingPrefs;
 import '../ai_breakdown.dart' show AiPrefs;
 import '../smart_lists.dart' show SmartListPrefs;
 import '../week_widgets.dart';
+import '../holidays.dart';
 import '../models.dart';
 import '../native.dart';
 import '../store.dart';
@@ -713,6 +714,34 @@ class _SettingsPageState extends State<SettingsPage> {
                   onPressed: () => _set(() => data.lunchStart = null),
                 ),
             ]),
+            // Item 120.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Split long tasks'),
+              subtitle: const Text('Something longer than any free stretch goes over several, and over the next days if needed'),
+              value: data.planSplit,
+              onChanged: (v) => _set(() => data.planSplit = v),
+            ),
+            if (data.planSplit)
+              Row(children: [
+                Expanded(child: Text('Shortest block', style: hint)),
+                DropdownButton<int>(
+                  value: const [15, 30, 45, 60, 90].contains(data.planMinBlock) ? data.planMinBlock : 30,
+                  items: [
+                    for (final m in const [15, 30, 45, 60, 90]) DropdownMenuItem(value: m, child: Text('$m min')),
+                  ],
+                  onChanged: (v) => _set(() => data.planMinBlock = v ?? 30),
+                ),
+              ]),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Several steps of a task'),
+              subtitle: const Text('Off: only the next open step of each task goes on a day'),
+              value: data.planManySteps,
+              onChanged: (v) => _set(() => data.planManySteps = v),
+            ),
           ]),
         ),
       SwitchListTile(
@@ -894,6 +923,60 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// Item 115: the week and month widgets and their two clocks.
+  /// Item 118.
+  List<Widget> _holidaySettings() {
+    Widget use(HolidayUse v, ValueChanged<HolidayUse> set) => DropdownButton<HolidayUse>(
+          value: v,
+          items: const [
+            DropdownMenuItem(value: HolidayUse.off, child: Text('Off')),
+            DropdownMenuItem(value: HolidayUse.show, child: Text('Only show')),
+            DropdownMenuItem(value: HolidayUse.skip, child: Text('Days off')),
+          ],
+          onChanged: (x) => _set(() => set(x ?? v)),
+        );
+    return [
+      _heading('Public holidays'),
+      Text(
+        'Days off are left out like weekends: by the Gantt chart, by repeats that skip weekends, and by the weekly '
+        'review. The calendar, Day plan, Gantt chart and week widgets show their names.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('New Zealand'),
+        trailing: use(data.nzHolidayUse, (v) => data.nzHolidayUse = v),
+      ),
+      if (data.nzHolidayUse != HolidayUse.off)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Anniversary day'),
+          subtitle: Text(nzRegions[data.nzRegion] ?? nzRegions['']!),
+          onTap: () async {
+            final v = await showDialog<String>(
+              context: context,
+              builder: (c) => SimpleDialog(
+                title: const Text('Region'),
+                children: [
+                  for (final e in nzRegions.entries)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(c, e.key),
+                      child: Text('${e.value}${e.key == data.nzRegion ? '  ✓' : ''}'),
+                    ),
+                ],
+              ),
+            );
+            if (v != null) _set(() => data.nzRegion = v);
+          },
+        ),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('China'),
+        subtitle: Text('Official dates up to $cnAnnouncedUntil; later years are the usual days, marked expected'),
+        trailing: use(data.cnHolidayUse, (v) => data.cnHolidayUse = v),
+      ),
+    ];
+  }
+
   List<Widget> _weekWidgetSettings() {
     final hint = Theme.of(context).textTheme.bodySmall;
     final zone = clockCities.where((c) => c.zone == data.clockZone).firstOrNull;
@@ -1279,11 +1362,13 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             const Divider(height: 40),
+            ..._holidaySettings(),
+            const Divider(height: 40),
             _heading('Gantt chart'),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Count weekends'),
-              subtitle: const Text('When a task "takes" a number of days, Saturdays and Sundays count. '
+              subtitle: const Text('When a task "takes" a number of days, weekends and public holidays count. '
                   'Each task can say otherwise.'),
               value: data.ganttWeekends,
               onChanged: (v) => _set(() => data.ganttWeekends = v),

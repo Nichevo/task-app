@@ -65,8 +65,12 @@ jobs:
           name: TaskBlocks-windows
           path: build/windows/x64/runner/Release/
 
+  # Both Mac jobs run on GitHub's Intel Macs: since November 2026 there are too few Apple silicon
+  # ones (macos-latest), and a job that gets none in 15 minutes fails without starting. The apps
+  # are the same: the Mac app is built for both kinds, the iPad app for the iPad. Flutter is
+  # phasing out Intel Macs, so go back to macos-latest when it stops working there.
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -86,7 +90,7 @@ jobs:
   # iPad (and iPhone). Built without signing: install it with your Apple ID using
   # Sideloadly or AltStore, or sign it in Xcode. See docs/IPAD.md.
   ios:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

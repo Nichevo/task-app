@@ -90,7 +90,7 @@ int importCsvText(AppData data, String text) {
   final iBox = col('matrix box'), iWaiting = col('waiting on');
   final iGantt = col('gantt'), iStart = col('start'), iTakes = col('takes (days)'), iWeekends = col('count weekends');
   final iMilestone = col('milestone'), iProgress = col('progress (%)'), iAfter = col('comes after');
-  final iTags = col('tags');
+  final iTags = col('tags'), iDeadline = col('deadline');
   bool yes(String v) => const {'yes', 'true', '1', 'y'}.contains(v.toLowerCase());
   final afterTitles = <Task, List<String>>{};
   if (iTask < 0) throw const FormatException('The file needs a "Task" column.');
@@ -118,6 +118,7 @@ int importCsvText(AppData data, String text) {
     final t = Task.create(title, source: _source(cell(r, iSource)))
       ..notes = cell(r, iNotes)
       ..dueAt = _parseDate(cell(r, iDue))
+      ..deadline = _parseDate(cell(r, iDeadline))
       ..closedAt = closed
       ..categoryId = cat?.id
       ..starred = const {'yes', 'true', '1', 'y'}.contains(cell(r, iStar).toLowerCase())

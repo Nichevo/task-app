@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'changelog.dart';
 import 'focus_timer.dart';
+import 'holidays.dart';
 import 'modes.dart';
 import 'native.dart' show CalendarEvent;
 import 'work_meetings.dart';
@@ -27,6 +28,25 @@ enum HabitGoal {
 String dayKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Item 121: one unbroken stretch on the focus timer: when it started, whole minutes, and the
+/// focus mode it was in ([everythingId] for none).
+class FocusStretch {
+  const FocusStretch(this.start, this.minutes, {this.mode});
+
+  final DateTime start;
+  final int minutes;
+  final String? mode;
+
+  List<Object?> toJson() => [start.toIso8601String(), minutes, if (mode != null) mode];
+
+  static FocusStretch? tryParse(Object? j) {
+    if (j is! List || j.length < 2 || j[0] is! String || j[1] is! num) return null;
+    final start = DateTime.tryParse(j[0] as String);
+    if (start == null) return null;
+    return FocusStretch(start, (j[1] as num).toInt(), mode: j.length > 2 && j[2] is String ? j[2] as String : null);
+  }
+}
+
 /// A single task. Active tasks have [closedAt] == null.
 class Task {
   Task({
@@ -35,6 +55,7 @@ class Task {
     required this.createdAt,
     this.notes = '',
     this.dueAt,
+    this.deadline,
     this.closedAt,
     this.categoryId,
     this.starred = false,
@@ -76,6 +97,7 @@ class Task {
     this.planDue,
     Set<String>? worked,
     Map<String, int>? focus,
+    List<FocusStretch>? focusLog,
     this.workedAt,
     this.habit = false,
     this.habitGoal = HabitGoal.daily,
@@ -95,6 +117,7 @@ class Task {
         alsoAfter = alsoAfter ?? [],
         worked = worked ?? {},
         focus = focus ?? {},
+        focusLog = focusLog ?? [],
         habitDays = habitDays ?? {1, 2, 3, 4, 5},
         habitPauses = habitPauses ?? [],
         moves = moves ?? [],
@@ -113,7 +136,7 @@ class Task {
     'stepsBoard', 'emails', 'ref', 'box', 'waiting', 'splitFrom', 'gantt', 'start', 'takes', 'takesMin', 'weekends',
     'alsoAfter', 'lag', 'milestone', 'progress', 'planStart', 'planDue', 'worked', 'wAt',
     'habit', 'hGoal', 'hTimes', 'hDays', 'hFree', 'hRemind', 'hPauses', 'dayPlan', 'slots', 'always', 'focus',
-    'where', 'driveBefore', 'driveAfter', 'tags', 'timing',
+    'where', 'driveBefore', 'driveAfter', 'tags', 'timing', 'deadline', 'focusLog',
   };
 
   final String id;
@@ -121,7 +144,24 @@ class Task {
   String notes;
   final DateTime createdAt;
   DateTime? dueAt;
+
+  /// Item 119: the date it really has to be done by, set by hand and never moved by the app. With
+  /// one, [dueAt] is the planned finish, which the Gantt chart may shift. Null: [dueAt] is both.
+  DateTime? deadline;
   DateTime? closedAt;
+
+  /// The date to hold it to: the deadline, or the due date when it has none.
+  DateTime? get finalDue => deadline ?? dueAt;
+
+  /// The next date to have it done for: the due date or the deadline, whichever comes first.
+  DateTime? get dueBy {
+    final due = dueAt, last = deadline;
+    if (due == null || last == null) return due ?? last;
+    return last.isBefore(due) ? last : due;
+  }
+
+  /// Still open and planned to finish after its deadline.
+  bool get planPastDeadline => closedAt == null && deadline != null && dueAt != null && dueAt!.isAfter(deadline!);
 
   /// The [TaskCategory] it belongs to; null for none.
   String? categoryId;
@@ -267,6 +307,10 @@ class Task {
   /// Item 102: minutes on the focus timer, by day (yyyy-MM-dd).
   final Map<String, int> focus;
 
+  /// Item 121: each unbroken stretch on the focus timer (from 1.14.3 on), oldest first, for the
+  /// analysis export. [focus] has the minutes of every version.
+  final List<FocusStretch> focusLog;
+
   /// Item 88: when today's day was last ticked as worked, so an undated task's colour can start
   /// again from that moment (the days in [worked] only hold the date).
   DateTime? workedAt;
@@ -367,7 +411,8 @@ class Task {
   /// Item 117: [early] says what a tick well before the due date does (see [EarlyTick]).
   Task? nextRepeat(DateTime completedAt, {EarlyTick early = EarlyTick.moveOn}) {
     final r = repeat!;
-    final due = dueAt;
+    // Item 119: with a deadline the rule counts from that, as the planned finish may have moved.
+    final due = finalDue;
     final (nextDue, rule) = due != null && early != EarlyTick.moveOn && r.isEarly(due, completedAt)
         ? (early == EarlyTick.keepDate ? (due, r) : r.fromTick(due, completedAt))
         : r.next(due: due, completedAt: completedAt);
@@ -387,10 +432,15 @@ class Task {
       ..matrixBox = matrixBox
       ..source = TaskSource.repeat;
     next.tags.addAll(tags);
-    next.dueAt = nextDue;
     // Each repeat starts with the checklist unticked. Step dates (item 61) keep their distance
     // from the task's due date; without one to measure from they are left off.
-    final shift = dueAt == null ? null : shiftBetween(dueAt!, nextDue);
+    final shift = due == null ? null : shiftBetween(due, nextDue);
+    next.dueAt = deadline == null || shift == null || dueAt == null ? nextDue : shift(dueAt!);
+    if (deadline != null) {
+      next.deadline = nextDue;
+      // A plan that ran late this time starts out on time the next.
+      if (next.dueAt!.isAfter(nextDue)) next.dueAt = nextDue;
+    }
     // Item 72: the next copy stays on the Gantt chart, its start the same distance before its due.
     next
       ..gantt = gantt
@@ -425,7 +475,8 @@ class Task {
       for (final sl in slots) {
         if (sl.stepId != null && !newStep.containsKey(sl.stepId)) continue;
         next.slots.add(TimeSlot.create(shift(sl.start), sl.minutes,
-            stepId: sl.stepId == null ? null : newStep[sl.stepId], gapAfter: sl.gapAfter, shared: sl.shared));
+            stepId: sl.stepId == null ? null : newStep[sl.stepId], gapAfter: sl.gapAfter, shared: sl.shared)
+          ..part = sl.part);
       }
     }
     return next;
@@ -445,6 +496,7 @@ class Task {
         'notes': notes,
         'createdAt': createdAt.toIso8601String(),
         'dueAt': dueAt?.toIso8601String(),
+        if (deadline != null) 'deadline': deadline!.toIso8601String(),
         'closedAt': closedAt?.toIso8601String(),
         'updatedAt': updatedAt.toUtc().toIso8601String(),
         if (categoryId != null) 'categoryId': categoryId,
@@ -491,6 +543,7 @@ class Task {
         if (planDue != null) 'planDue': planDue!.toIso8601String(),
         if (worked.isNotEmpty) 'worked': worked.toList()..sort(),
         if (focus.isNotEmpty) 'focus': focus,
+        if (focusLog.isNotEmpty) 'focusLog': [for (final f in focusLog) f.toJson()],
         if (workedAt != null) 'wAt': workedAt!.toIso8601String(),
         if (habit) 'habit': true,
         if (habit) 'hGoal': habitGoal.name,
@@ -510,6 +563,7 @@ class Task {
         notes: j['notes'] as String? ?? '',
         createdAt: DateTime.parse(j['createdAt'] as String),
         dueAt: _date(j['dueAt']),
+        deadline: _date(j['deadline']),
         closedAt: _date(j['closedAt']),
         updatedAt: _date(j['updatedAt']),
         categoryId: j['categoryId'] as String?,
@@ -556,6 +610,9 @@ class Task {
           for (final e in (j['focus'] as Map? ?? {}).entries)
             if (e.value is num) e.key as String: (e.value as num).toInt(),
         },
+        focusLog: [
+          for (final e in j['focusLog'] is List ? j['focusLog'] as List : const []) ?FocusStretch.tryParse(e),
+        ],
         workedAt: _date(j['wAt']),
         habit: j['habit'] as bool? ?? false,
         habitGoal: HabitGoal.values.where((g) => g.name == j['hGoal']).firstOrNull ?? HabitGoal.daily,
@@ -660,6 +717,11 @@ class TimeSlot {
   /// meeting when a new photo shows it moved. Kept in [extra] so older versions keep it too.
   String? get meetingId => extra['meeting'] as String?;
   set meetingId(String? id) => id == null ? extra.remove('meeting') : extra['meeting'] = id;
+
+  /// Item 120: only part of the work, with more to do after it: ticking it counts as worked on
+  /// that day and leaves the task or step open. Kept in [extra] too.
+  bool get part => extra['part'] == true;
+  set part(bool v) => v ? extra['part'] = true : extra.remove('part');
 
   Map<String, dynamic> toJson() => {
         ...extra,
@@ -1339,12 +1401,12 @@ class DoneRecord {
   factory DoneRecord.of(Task t, DateTime at, {String? mode, bool outside = false, int? est, int? act}) => DoneRecord(
         at: at,
         tookMinutes: at.difference(t.createdAt).inMinutes,
-        onTime: t.dueAt == null ? null : !at.isAfter(t.dueAt!),
+        onTime: t.finalDue == null ? null : !at.isAfter(t.finalDue!),
         categoryId: t.categoryId,
         source: t.source,
         title: t.title,
         series: t.repeat != null || t.seriesId != null ? t.series : null,
-        lateMinutes: t.dueAt == null ? null : at.difference(t.dueAt!).inMinutes,
+        lateMinutes: t.finalDue == null ? null : at.difference(t.finalDue!).inMinutes,
         missed: missedCycles(t, at),
         stageMinutes: t.moves.isEmpty ? null : minutesPerStage(t, at),
         mode: mode,
@@ -1405,7 +1467,7 @@ DateTime Function(DateTime) shiftBetween(DateTime from, DateTime to) {
 /// due date and [at] (not counting the one it is due for). 0 for other tasks.
 int missedCycles(Task t, DateTime at) {
   var r = t.repeat;
-  final due = t.dueAt;
+  final due = t.finalDue;
   if (r == null || r.fromCompletion || due == null) return 0;
   var n = 0;
   var d = due;
@@ -1721,7 +1783,8 @@ class Repeat {
   /// Item 114 F: monthly on the last working day (Monday to Friday) of the month.
   final bool lastWorkday;
 
-  /// Item 114 F: a date that falls on a weekend moves to the Monday after.
+  /// Item 114 F: a date that falls on a weekend (item 118: or a public holiday that counts as a
+  /// day off) moves to the next working day.
   final bool skipWeekends;
 
   /// Item 114 F: no repeats after this day.
@@ -1730,7 +1793,7 @@ class Repeat {
   /// Item 114 F: how many more times it comes round after this one (null: no end).
   final int? left;
 
-  /// Item 116: monthly and yearly: the day this round fell on before it moved off a weekend, and
+  /// Item 116: weekly, monthly and yearly: the day this round fell on before it moved off a weekend, and
   /// the day of the month it is really for (31 while it is due on 28 February). Only used while
   /// the due date is still the one worked out from them, so a date changed by hand starts afresh.
   final DateTime? planned;
@@ -1780,7 +1843,7 @@ class Repeat {
   DateTime _ruleDay(int year, int month, DateTime like) {
     if (lastWorkday) {
       var d = DateTime(year, month + 1, 0, like.hour, like.minute);
-      while (d.weekday > DateTime.friday) {
+      while (d.weekday > DateTime.friday || Holidays.isOff(d)) {
         d = DateTime(d.year, d.month, d.day - 1, d.hour, d.minute);
       }
       return d;
@@ -1800,7 +1863,23 @@ class Repeat {
     return DateTime(d.year, d.month, d.day + 7 * (nth! - 1), d.hour, d.minute);
   }
 
-  DateTime _workday(DateTime d) => skipWeekends ? _monday(d) : d;
+  DateTime _workday(DateTime d) {
+    var x = d;
+    while (skipWeekends && (x.weekday > DateTime.friday || Holidays.isOff(x))) {
+      x = DateTime(x.year, x.month, x.day + 1, x.hour, x.minute);
+    }
+    return x;
+  }
+
+  /// Whether [due] can be [p] moved past weekends and holidays (also ones not counted any more).
+  static bool _movedFrom(DateTime p, DateTime due) {
+    var x = p;
+    for (var i = 0; i < 15 && !_sameDay(x, due); i++) {
+      if (x.weekday <= DateTime.friday && !Holidays.isAny(x)) return false;
+      x = DateTime(x.year, x.month, x.day + 1);
+    }
+    return _sameDay(x, due);
+  }
 
   /// [d], or the Monday after when it is on a weekend.
   static DateTime _monday(DateTime d) {
@@ -1836,7 +1915,7 @@ class Repeat {
           : DateTime(completedAt.year, completedAt.month, completedAt.day, due.hour, due.minute);
       return (_workday(_step(base)), _onDay(null, null));
     }
-    if (unit != RepeatUnit.month && unit != RepeatUnit.year) {
+    if (unit == RepeatUnit.day) {
       var next = _step(due);
       while (!_workday(next).isAfter(completedAt)) {
         next = _step(next);
@@ -1844,6 +1923,15 @@ class Repeat {
       return (_workday(next), _onDay(null, null));
     }
     final from = _plannedFor(due);
+    if (unit == RepeatUnit.week) {
+      var next = _step(from ?? due);
+      while (!_workday(next).isAfter(completedAt) || !_workday(next).isAfter(due)) {
+        next = _step(next);
+      }
+      // Item 118: the day it was meant for, so "every Monday" stays Monday after a holiday.
+      final at = _workday(next);
+      return (at, _onDay(_sameDay(at, next) ? null : DateTime(next.year, next.month, next.day), null));
+    }
     final day = from == null ? due.day : monthDay ?? from.day;
     var next = _step(from ?? due, day);
     while (!_workday(next).isAfter(completedAt) || !_workday(next).isAfter(due)) {
@@ -1876,7 +1964,7 @@ class Repeat {
   /// The day [due] was worked out from, at its time of day; null when it was set by hand.
   DateTime? _plannedFor(DateTime due) {
     final p = planned;
-    if (p != null && (_sameDay(p, due) || _sameDay(_monday(p), due))) {
+    if (p != null && _movedFrom(p, due)) {
       return DateTime(p.year, p.month, p.day, due.hour, due.minute);
     }
     if (_byMonthRule && skipWeekends) {
@@ -1945,7 +2033,7 @@ class Repeat {
             ? ' on the last working day'
             : ' on the ${nthName(nth!)} ${_fullDays[nthWeekday! - 1]}';
     final ends = [
-      if (skipWeekends) 'weekends moved to Monday',
+      if (skipWeekends) Holidays.skipping ? 'weekends and holidays moved on' : 'weekends moved to Monday',
       if (left != null) left == 0 ? 'last time' : '$left more time${left == 1 ? '' : 's'}',
       if (until != null) 'until ${until!.day} ${_months[until!.month - 1]} ${until!.year}',
     ];

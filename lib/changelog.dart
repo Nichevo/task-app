@@ -9,6 +9,30 @@ class Release {
 }
 
 const releases = [
+  Release('1.14.3', 'December 2026', [
+    'Export for analysis: a new choice in the ⋮ menu saves one CSV file with a row per task, ready for pandas, R or Excel. It has the estimate and the real time (and how far off it was), focus minutes, sessions and modes, every date, steps, Day plan blocks, minutes per board stage and whether it was on time.',
+    'Finished tasks that were cleaned out of the archive are in it too, with what the statistics kept. You can leave task names out; notes, places, people and emails are never in it.',
+    'The focus timer now writes down each session with its start time and focus mode, so the export can show when you focus. Earlier sessions only have their minutes per day.',
+  ]),
+  Release('1.14.2', 'December 2026', [
+    'Plan my day splits long tasks: something longer than any free stretch now goes over several of them, in blocks of at least 30 minutes, instead of being left out. What doesn\'t fit is left for another day, and Plan my day on that day plans only the rest. Time you already spent on it (ticked blocks or the focus timer) is taken off.',
+    'A task too big for one day leaves room for the others, unless it is due that day.',
+    'Ticking one part counts as worked on that day and keeps the task open; ticking the last part ticks it off. Parts are labelled, like "part 2 of 3".',
+    'Several steps of the same task can now go on one day, each after the one before it, with links between steps kept.',
+    'Both can be turned off, and the shortest block changed (15 to 90 minutes), in Settings, Smart helpers, Plan my day.',
+  ]),
+  Release('1.14.1', 'December 2026', [
+    'Deadlines: a task can have a deadline next to its due date. The deadline is the date it really has to be done by and never moves on its own. The due date then becomes the planned finish, which the Gantt chart can shift freely when something before it runs late or early.',
+    'You are warned when the plan ends after the deadline: on the card, the task page, the board and the Gantt chart, where the deadline is a flag and the late days are red. Spare time on the critical path is counted to the deadline.',
+    'A reminder comes the day before a deadline and at its time when it differs from the due date. It is in the morning brief, the calendar and the week widgets, and Plan my day and What should I do now go by whichever comes first.',
+    'Set one on the task page under the due date, or tap "Set deadlines" on the Gantt chart to turn every due date shown into a deadline (with Undo). Without a deadline everything works as before. Repeats count from the deadline, so a plan that slipped doesn\'t shift the next round.',
+  ]),
+  Release('1.14.0', 'December 2026', [
+    'Public holidays: New Zealand\'s holidays now count as days off, like weekends. The Gantt chart and critical path work around them, repeats that skip weekends skip them too, and the weekly review plans the first working day. Days that move off a weekend (Boxing Day on Monday 28 December this year), Matariki and your anniversary day are in.',
+    'China is there as an option, off to start with: only show its holidays, or count them as days off too. It has the official dates for 2026 and 2027, make-up days off included; later years show the usual days, marked expected.',
+    'The names show in the calendar, Day plan, Gantt chart, week widgets, weekly review and morning brief. Plan my day asks before it plans a holiday, and a morning brief or wrap up that only comes on weekdays stays quiet.',
+    'Choose what each country does and your region in Settings, Public holidays (Auckland to start with). Everything is worked out on the device, without internet.',
+  ]),
   Release('1.13.11', 'December 2026', [
     'Repeats: ticking a repeating task off well before it is due (more than half a round early, like a monthly task three weeks ahead) no longer pushes it a whole round on. The next one stays due on the same date. Ticked closer to the date, like a weekly task the day before, it still moves on to the next week.',
     'Settings, List, "Ticking a repeating task off early": keep the date, count a round from the day you ticked it, or always move on as before.',
