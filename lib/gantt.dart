@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:intl/intl.dart';
 
+import 'holidays.dart';
 import 'models.dart';
 
 /// Item 72: the Gantt chart's arithmetic, kept apart from the screens so it can be tested.
@@ -10,25 +11,37 @@ DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 bool isWeekend(DateTime d) => d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
 
+/// Item 118: a weekend or a public holiday that counts as a day off (Settings, Public holidays).
+bool isDayOff(DateTime d) => isWeekend(d) || Holidays.isOff(d);
+
+/// [d], or the first working day after it when it is a day off.
+DateTime onWorkday(DateTime d) {
+  var x = d;
+  while (isDayOff(x)) {
+    x = addDays(x, 1);
+  }
+  return x;
+}
+
 /// Calendar days from [a] to [b] (both taken as whole days); negative when [b] is earlier.
 int daysBetween(DateTime a, DateTime b) =>
     DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n, d.hour, d.minute);
 
-/// The last day of [days] days of work starting on [start]. Without [weekends], Saturdays and
-/// Sundays are skipped (a start on a weekend begins on the Monday).
+/// The last day of [days] days of work starting on [start]. Without [weekends], weekends and
+/// public holidays are skipped (a start on a weekend begins on the Monday).
 DateTime workEnd(DateTime start, int days, {required bool weekends}) {
   var d = dayOf(start);
   if (!weekends) {
-    while (isWeekend(d)) {
+    while (isDayOff(d)) {
       d = addDays(d, 1);
     }
   }
   var left = max(days, 1) - 1;
   while (left > 0) {
     d = addDays(d, 1);
-    if (weekends || !isWeekend(d)) left--;
+    if (weekends || !isDayOff(d)) left--;
   }
   return d;
 }
@@ -37,14 +50,14 @@ DateTime workEnd(DateTime start, int days, {required bool weekends}) {
 DateTime workStart(DateTime end, int days, {required bool weekends}) {
   var d = dayOf(end);
   if (!weekends) {
-    while (isWeekend(d)) {
+    while (isDayOff(d)) {
       d = addDays(d, -1);
     }
   }
   var left = max(days, 1) - 1;
   while (left > 0) {
     d = addDays(d, -1);
-    if (weekends || !isWeekend(d)) left--;
+    if (weekends || !isDayOff(d)) left--;
   }
   return d;
 }
@@ -53,7 +66,7 @@ DateTime workStart(DateTime end, int days, {required bool weekends}) {
 int workDays(DateTime start, DateTime end, {required bool weekends}) {
   var n = 0;
   for (var d = dayOf(start); !d.isAfter(dayOf(end)); d = addDays(d, 1)) {
-    if (weekends || !isWeekend(d)) n++;
+    if (weekends || !isDayOff(d)) n++;
   }
   return max(n, 1);
 }

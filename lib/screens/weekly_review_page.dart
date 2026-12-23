@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../day_plan.dart' show describeLength;
+import '../gantt.dart' show onWorkday;
+import '../holidays.dart';
 import '../models.dart';
 import '../store.dart';
 import '../weekly_review.dart';
@@ -89,7 +91,7 @@ class _WeeklyReviewPageState extends State<WeeklyReviewPage> {
   Future<void> _pickDay(Task t) async {
     final d = await showDatePicker(
       context: context,
-      initialDate: nextWeekStart(_now),
+      initialDate: nextPlanDay(_now),
       firstDate: _today,
       lastDate: _today.add(const Duration(days: 365 * 2)),
     );
@@ -217,8 +219,8 @@ class _WeeklyReviewPageState extends State<WeeklyReviewPage> {
               if (last && widget.onPlanDay != null && data.helperOn(Helper.planMyDay))
                 FilledButton.icon(
                   icon: const Icon(Icons.auto_awesome),
-                  label: Text('Plan ${DateFormat('EEEE').format(nextWeekStart(_now))}'),
-                  onPressed: () => widget.onPlanDay!(nextWeekStart(_now)),
+                  label: Text('Plan ${DateFormat('EEEE').format(nextPlanDay(_now))}'),
+                  onPressed: () => widget.onPlanDay!(nextPlanDay(_now)),
                 ),
               if (last) OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Finish')),
             ]),
@@ -331,7 +333,7 @@ class _WeeklyReviewPageState extends State<WeeklyReviewPage> {
             Card(
               child: ListTile(
                 title: Row(children: [
-                  Text(fmt.format(d.day)),
+                  Flexible(child: Text([fmt.format(d.day), ?Holidays.nameOf(d.day)].join(' · '))),
                   if (d.tooFull) ...[
                     const SizedBox(width: 8),
                     Container(
@@ -367,7 +369,7 @@ class _WeeklyReviewPageState extends State<WeeklyReviewPage> {
 
   DateTime _nextMonday() {
     final d = _today;
-    return DateTime(d.year, d.month, d.day + (8 - d.weekday));
+    return onWorkday(DateTime(d.year, d.month, d.day + (8 - d.weekday)));
   }
 
   Widget _card(Task t, String sub, List<Widget> actions) {

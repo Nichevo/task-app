@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'changelog.dart';
 import 'focus_timer.dart';
+import 'holidays.dart';
 import 'modes.dart';
 import 'native.dart' show CalendarEvent;
 import 'work_meetings.dart';
@@ -1721,7 +1722,8 @@ class Repeat {
   /// Item 114 F: monthly on the last working day (Monday to Friday) of the month.
   final bool lastWorkday;
 
-  /// Item 114 F: a date that falls on a weekend moves to the Monday after.
+  /// Item 114 F: a date that falls on a weekend (item 118: or a public holiday that counts as a
+  /// day off) moves to the next working day.
   final bool skipWeekends;
 
   /// Item 114 F: no repeats after this day.
@@ -1730,7 +1732,7 @@ class Repeat {
   /// Item 114 F: how many more times it comes round after this one (null: no end).
   final int? left;
 
-  /// Item 116: monthly and yearly: the day this round fell on before it moved off a weekend, and
+  /// Item 116: weekly, monthly and yearly: the day this round fell on before it moved off a weekend, and
   /// the day of the month it is really for (31 while it is due on 28 February). Only used while
   /// the due date is still the one worked out from them, so a date changed by hand starts afresh.
   final DateTime? planned;
@@ -1780,7 +1782,7 @@ class Repeat {
   DateTime _ruleDay(int year, int month, DateTime like) {
     if (lastWorkday) {
       var d = DateTime(year, month + 1, 0, like.hour, like.minute);
-      while (d.weekday > DateTime.friday) {
+      while (d.weekday > DateTime.friday || Holidays.isOff(d)) {
         d = DateTime(d.year, d.month, d.day - 1, d.hour, d.minute);
       }
       return d;
@@ -1800,7 +1802,23 @@ class Repeat {
     return DateTime(d.year, d.month, d.day + 7 * (nth! - 1), d.hour, d.minute);
   }
 
-  DateTime _workday(DateTime d) => skipWeekends ? _monday(d) : d;
+  DateTime _workday(DateTime d) {
+    var x = d;
+    while (skipWeekends && (x.weekday > DateTime.friday || Holidays.isOff(x))) {
+      x = DateTime(x.year, x.month, x.day + 1, x.hour, x.minute);
+    }
+    return x;
+  }
+
+  /// Whether [due] can be [p] moved past weekends and holidays (also ones not counted any more).
+  static bool _movedFrom(DateTime p, DateTime due) {
+    var x = p;
+    for (var i = 0; i < 15 && !_sameDay(x, due); i++) {
+      if (x.weekday <= DateTime.friday && !Holidays.isAny(x)) return false;
+      x = DateTime(x.year, x.month, x.day + 1);
+    }
+    return _sameDay(x, due);
+  }
 
   /// [d], or the Monday after when it is on a weekend.
   static DateTime _monday(DateTime d) {
@@ -1836,7 +1854,7 @@ class Repeat {
           : DateTime(completedAt.year, completedAt.month, completedAt.day, due.hour, due.minute);
       return (_workday(_step(base)), _onDay(null, null));
     }
-    if (unit != RepeatUnit.month && unit != RepeatUnit.year) {
+    if (unit == RepeatUnit.day) {
       var next = _step(due);
       while (!_workday(next).isAfter(completedAt)) {
         next = _step(next);
@@ -1844,6 +1862,15 @@ class Repeat {
       return (_workday(next), _onDay(null, null));
     }
     final from = _plannedFor(due);
+    if (unit == RepeatUnit.week) {
+      var next = _step(from ?? due);
+      while (!_workday(next).isAfter(completedAt) || !_workday(next).isAfter(due)) {
+        next = _step(next);
+      }
+      // Item 118: the day it was meant for, so "every Monday" stays Monday after a holiday.
+      final at = _workday(next);
+      return (at, _onDay(_sameDay(at, next) ? null : DateTime(next.year, next.month, next.day), null));
+    }
     final day = from == null ? due.day : monthDay ?? from.day;
     var next = _step(from ?? due, day);
     while (!_workday(next).isAfter(completedAt) || !_workday(next).isAfter(due)) {
@@ -1876,7 +1903,7 @@ class Repeat {
   /// The day [due] was worked out from, at its time of day; null when it was set by hand.
   DateTime? _plannedFor(DateTime due) {
     final p = planned;
-    if (p != null && (_sameDay(p, due) || _sameDay(_monday(p), due))) {
+    if (p != null && _movedFrom(p, due)) {
       return DateTime(p.year, p.month, p.day, due.hour, due.minute);
     }
     if (_byMonthRule && skipWeekends) {
@@ -1945,7 +1972,7 @@ class Repeat {
             ? ' on the last working day'
             : ' on the ${nthName(nth!)} ${_fullDays[nthWeekday! - 1]}';
     final ends = [
-      if (skipWeekends) 'weekends moved to Monday',
+      if (skipWeekends) Holidays.skipping ? 'weekends and holidays moved on' : 'weekends moved to Monday',
       if (left != null) left == 0 ? 'last time' : '$left more time${left == 1 ? '' : 's'}',
       if (until != null) 'until ${until!.day} ${_months[until!.month - 1]} ${until!.year}',
     ];

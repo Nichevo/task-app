@@ -1,7 +1,8 @@
 import 'dart:math';
 
 import 'day_plan.dart' show planLength;
-import 'gantt.dart' show workdayMinutes;
+import 'gantt.dart' show addDays, workdayMinutes;
+import 'holidays.dart';
 import 'models.dart';
 
 /// Item 115: the week and month widgets (A, B, G, H, I, J) with a second city's clock.
@@ -135,6 +136,10 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
       'kind': 'meet',
       'min': e.allDay ? 0 : e.end.difference(e.start).inMinutes,
     });
+  }
+  // Item 118: public holidays, shown like an all-day meeting.
+  for (var d = from; d.isBefore(to); d = addDays(d, 1)) {
+    if (Holidays.nameOf(d) case final name?) add(d, {'id': 'holiday', 'title': name, 'kind': 'meet', 'min': 0});
   }
   items.sort((a, b) {
     final c = (a['day'] as String).compareTo(b['day'] as String);

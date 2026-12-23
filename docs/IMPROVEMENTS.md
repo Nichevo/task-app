@@ -1978,3 +1978,22 @@ the day before should still move on to next week.
   Skip, are unchanged. The tick still counts towards "after N times".
 - The list's snackbar says "Done early … is still next due …" when the date stays.
 - Tests: test/early_tick_test.dart.
+
+### 118: public holidays (version 1.14.0)
+
+Idea A from the December review.
+
+- `lib/holidays.dart`: `nzHolidays(year, region)` by rule (Easter, days moved off a weekend, the
+  Matariki dates set by law to 2052, each region's anniversary day) and `cnHolidays(year)`: the
+  State Council's dates for 2026 and 2027 (`_cnAnnounced`; add each new year when it is announced,
+  in November), then the usual days marked "expected" up to 2040. Weekends worked to make up for a
+  Chinese holiday are not kept. Checked against date.nager.at and the Python `holidays` package.
+- Settings, Public holidays: off, only show or days off per country (`HolidayPrefs`:
+  `nzHolidayUse` default days off, `cnHolidayUse` default off, `nzRegion` default Auckland), synced
+  with the other options in `helperPrefs`.
+- `Holidays` holds the choice in force (`AppStore.data` and the setters put it there), as
+  `Repeat` and the Gantt arithmetic don't have the settings.
+- Days off: `isDayOff` in gantt.dart wherever weekends don't count; `Repeat` with skip weekends or
+  the last working day. A weekly repeat moved off a holiday remembers its day (`planned`).
+- Tests: test/holidays_test.dart; test/flutter_test_config.dart turns New Zealand's days off for
+  the other tests, as many of them plan from today's date.

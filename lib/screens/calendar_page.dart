@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../gantt.dart' show addDays, daysBetween;
+import '../holidays.dart';
 import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
@@ -187,6 +188,7 @@ class _CalendarPageState extends State<CalendarPage> {
     final selected = day == _day;
     final outside = dim && day.month != _month.month;
     final overdue = items.any((d) => !d.faded && d.when.isBefore(now));
+    final holiday = Holidays.nameOf(day);
     return DragTarget<Task>(
       onWillAcceptWithDetails: (d) => true,
       onAcceptWithDetails: (d) => _moveTo(d.data, day),
@@ -215,6 +217,13 @@ class _CalendarPageState extends State<CalendarPage> {
                 color: outside ? Theme.of(context).disabledColor : (overdue ? const Color(0xFFC62828) : null),
               ),
             ),
+            if (holiday != null)
+              Text(
+                holiday,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 8, color: outside ? Theme.of(context).disabledColor : Theme.of(context).colorScheme.tertiary),
+              ),
             if (items.isNotEmpty)
               Wrap(spacing: 2, children: [
                 for (final d in items.take(4))
@@ -243,7 +252,7 @@ class _CalendarPageState extends State<CalendarPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
         child: Row(children: [
-          Expanded(child: Text(DateFormat('EEEE d MMMM').format(_day), style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(child: Text([DateFormat('EEEE d MMMM').format(_day), ?Holidays.nameOf(_day)].join(' · '), style: Theme.of(context).textTheme.titleMedium)),
           TextButton.icon(
             icon: const Icon(Icons.view_day_outlined, size: 18),
             label: const Text('Day plan'),

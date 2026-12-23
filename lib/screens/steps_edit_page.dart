@@ -1177,7 +1177,7 @@ class _PreviewPainter extends CustomPainter {
   final DateTime from, to, today;
   final DateTime? taskDue;
 
-  /// Shade Saturdays and Sundays (when they don't count).
+  /// Shade weekends and holidays (when they don't count).
   final bool weekends;
   final ColorScheme scheme;
   final TextStyle labelStyle;
@@ -1192,7 +1192,7 @@ class _PreviewPainter extends CustomPainter {
     final shade = Paint()..color = scheme.surfaceContainerHighest.withValues(alpha: 0.6);
     var labelEnd = -1.0;
     for (var d = from; !d.isAfter(to); d = addDays(d, 1)) {
-      if (weekends && isWeekend(d)) canvas.drawRect(Rect.fromLTWH(x(d), top, w, size.height - top), shade);
+      if (weekends && isDayOff(d)) canvas.drawRect(Rect.fromLTWH(x(d), top, w, size.height - top), shade);
       if (d.weekday == DateTime.monday) {
         final tp = TextPainter(text: TextSpan(text: DateFormat('d MMM').format(d), style: labelStyle), textDirection: TextDirection.ltr)
           ..layout();

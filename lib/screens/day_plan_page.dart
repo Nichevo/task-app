@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../auto_plan.dart';
 import '../day_plan.dart';
+import '../holidays.dart';
 import '../models.dart';
 import '../native.dart';
 import 'focus_page.dart';
@@ -318,6 +319,21 @@ class _DayPlanPageState extends State<DayPlanPage> {
   Future<void> _planMyDay(int attempt) async {
     await _eventsReady;
     if (!mounted) return;
+    // Item 118: a day off is only planned on purpose.
+    if (attempt == 0 && Holidays.isOff(_day)) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(Holidays.nameOf(_day)!),
+          content: const Text('This is a public holiday. Plan it anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Plan it')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
     _dropProposal();
     final tooLong = <Pick>[];
     final picks = planDay(data, _day, events: _events, attempt: attempt, tooLong: tooLong);
@@ -548,7 +564,10 @@ class _DayPlanPageState extends State<DayPlanPage> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(children: [
-                    Text(DateFormat('EEE').format(d), style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.75))),
+                    Text(DateFormat('EEE').format(d),
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Holidays.nameOf(d) != null && !selected ? theme.colorScheme.tertiary : fg.withValues(alpha: 0.75))),
                     Text('${d.day}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: fg)),
                     const SizedBox(height: 3),
                     Padding(
@@ -660,7 +679,10 @@ class _DayPlanPageState extends State<DayPlanPage> {
 
   /// The day's all-day events, and a way to let the app read the calendar.
   Widget _allDayRow(BuildContext context, DayLayout l) {
-    if (!s.showEvents && l.allDay.isEmpty) return const SizedBox();
+    var holiday = Holidays.nameOf(l.day);
+    // The phone's own holiday calendar may have it already.
+    if (holiday != null && l.allDay.any((e) => holiday!.toLowerCase().contains(e.title.toLowerCase()))) holiday = null;
+    if (!s.showEvents && l.allDay.isEmpty && holiday == null) return const SizedBox();
     final theme = Theme.of(context);
     if (_eventsBlocked && s.showEvents) {
       return Padding(
@@ -674,10 +696,19 @@ class _DayPlanPageState extends State<DayPlanPage> {
         ]),
       );
     }
-    if (l.allDay.isEmpty) return const SizedBox();
+    if (l.allDay.isEmpty && holiday == null) return const SizedBox();
     return SizedBox(
       height: 36,
       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 2, 12, 4), children: [
+        if (holiday != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Chip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.celebration_outlined, size: 16),
+              label: Text(holiday),
+            ),
+          ),
         for (final e in l.allDay)
           Padding(
             padding: const EdgeInsets.only(right: 6),
@@ -807,6 +838,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
               padding: const EdgeInsets.fromLTRB(_gutter, 2, 10, 4),
               child: Text(
                 '${DateFormat('EEEE d MMM').format(l.day)}${l.day == today ? ' · Today' : ''}'
+                '${switch (Holidays.nameOf(l.day)) { null => '', final h => ' · $h' }}'
                 ' · ${describeLength(l.plannedMinutes)} planned',
                 style: theme.textTheme.titleSmall?.copyWith(color: l.day == today ? theme.colorScheme.primary : null),
               ),

@@ -9,6 +9,12 @@ class Release {
 }
 
 const releases = [
+  Release('1.14.0', 'December 2026', [
+    'Public holidays: New Zealand\'s holidays now count as days off, like weekends. The Gantt chart and critical path work around them, repeats that skip weekends skip them too, and the weekly review plans the first working day. Days that move off a weekend (Boxing Day on Monday 28 December this year), Matariki and your anniversary day are in.',
+    'China is there as an option, off to start with: only show its holidays, or count them as days off too. It has the official dates for 2026 and 2027, make-up days off included; later years show the usual days, marked expected.',
+    'The names show in the calendar, Day plan, Gantt chart, week widgets, weekly review and morning brief. Plan my day asks before it plans a holiday, and a morning brief or wrap up that only comes on weekdays stays quiet.',
+    'Choose what each country does and your region in Settings, Public holidays (Auckland to start with). Everything is worked out on the device, without internet.',
+  ]),
   Release('1.13.11', 'December 2026', [
     'Repeats: ticking a repeating task off well before it is due (more than half a round early, like a monthly task three weeks ahead) no longer pushes it a whole round on. The next one stays due on the same date. Ticked closer to the date, like a weekly task the day before, it still moves on to the next week.',
     'Settings, List, "Ticking a repeating task off early": keep the date, count a round from the day you ticked it, or always move on as before.',

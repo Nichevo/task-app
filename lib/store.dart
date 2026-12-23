@@ -17,6 +17,7 @@ import 'estimates.dart';
 import 'focus_timer.dart';
 import 'gantt.dart';
 import 'google.dart';
+import 'holidays.dart';
 import 'home_widgets.dart';
 import 'inbox_files.dart';
 import 'input_parse.dart';
@@ -70,7 +71,9 @@ class AppStore extends ChangeNotifier {
     savedPlaces = places;
   }
 
-  AppData data = AppData();
+  AppData _data = AppData()..useHolidays();
+  AppData get data => _data;
+  set data(AppData d) => _data = d..useHolidays();
 
   /// Due-date notifications; null in tests.
   final Reminders? reminders;

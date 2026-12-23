@@ -118,7 +118,7 @@ class CpResult {
 
 DateTime _nextWork(DateTime d, bool weekends) {
   var x = dayOf(d);
-  while (!weekends && isWeekend(x)) {
+  while (!weekends && isDayOff(x)) {
     x = addDays(x, 1);
   }
   return x;
@@ -126,7 +126,7 @@ DateTime _nextWork(DateTime d, bool weekends) {
 
 DateTime _prevWork(DateTime d, bool weekends) {
   var x = dayOf(d);
-  while (!weekends && isWeekend(x)) {
+  while (!weekends && isDayOff(x)) {
     x = addDays(x, -1);
   }
   return x;
@@ -138,7 +138,7 @@ int workGap(DateTime a, DateTime b, {required bool weekends}) {
   if (b.isBefore(a)) return -workGap(b, a, weekends: weekends);
   var n = 0;
   for (var d = addDays(dayOf(a), 1); !d.isAfter(dayOf(b)); d = addDays(d, 1)) {
-    if (weekends || !isWeekend(d)) n++;
+    if (weekends || !isDayOff(d)) n++;
   }
   return n;
 }

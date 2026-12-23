@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../holidays.dart';
 import '../models.dart';
 
 /// Pick how a task repeats.
@@ -123,8 +124,10 @@ class _RepeatDialogState extends State<RepeatDialog> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             dense: true,
-            title: const Text('Skip weekends'),
-            subtitle: const Text('A date on Saturday or Sunday moves to the Monday'),
+            title: Text(Holidays.skipping ? 'Skip weekends and public holidays' : 'Skip weekends'),
+            subtitle: Text(Holidays.skipping
+                ? 'A date on a day off moves to the next working day'
+                : 'A date on Saturday or Sunday moves to the Monday'),
             value: skipWeekends,
             onChanged: (v) => setState(() => skipWeekends = v),
           ),

@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 
+import 'holidays.dart';
 import 'models.dart';
 import 'modes.dart' show everythingId;
 
@@ -14,14 +15,22 @@ String _n(int n, String one, [String? many]) => '$n ${n == 1 ? one : (many ?? '$
 
 /// When a daily helper comes on [day], or null when not that day. With [DailyAt.follow] and a
 /// mode schedule, only days with a scheduled mode count; [end] then puts it at the end of that
-/// day's last scheduled mode (the wrap up), unless the set time is later.
+/// day's last scheduled mode (the wrap up), unless the set time is later. Item 118: one that never
+/// comes on a weekend stays away on a public holiday too.
 DateTime? dailyTime(AppData data, DailyAt set, DateTime day, {bool end = false}) {
   final at = DateTime(day.year, day.month, day.day, set.at ~/ 60, set.at % 60);
   final slots = [
     for (final s in data.modeSchedule)
       if (s.day == day.weekday && s.mode != everythingId) s,
   ];
-  if (set.follow && data.modeSchedule.isNotEmpty) {
+  final byModes = set.follow && data.modeSchedule.isNotEmpty;
+  if (Holidays.isOff(day) &&
+      !(byModes
+          ? data.modeSchedule.any((s) => s.day >= DateTime.saturday && s.mode != everythingId)
+          : set.days.any((d) => d >= DateTime.saturday))) {
+    return null;
+  }
+  if (byModes) {
     if (slots.isEmpty) return null;
     if (!end) return at;
     final last = slots.map((s) => s.end).reduce((a, b) => a > b ? a : b);
@@ -79,6 +88,7 @@ List<Task> overdueBefore(AppData data, DateTime day) => [
       : '$day: ${[if (meetings > 0) _n(meetings, 'meeting'), if (planned > 0) '$planned planned'].join(', ')}';
   String names(List<Task> ts) => ts.take(3).map((t) => t.title).join(', ') + (ts.length > 3 ? '…' : '');
   final body = [
+    if (Holidays.nameOf(at) case final h?) '$h today.',
     if (first != null) 'First up: ${first.title} at ${_hm(first.start)}.',
     if (due.isNotEmpty) 'Due today: ${names(due)}.',
     if (overdue.isNotEmpty) '${_n(overdue.length, 'task')} overdue.',

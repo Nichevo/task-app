@@ -1,5 +1,6 @@
 import 'day_plan.dart' show layoutDay;
 import 'daily_helpers.dart' show dueOn;
+import 'gantt.dart' show isDayOff, onWorkday;
 import 'models.dart';
 import 'stats.dart';
 import 'widgets/task_colors.dart' show ageProgress;
@@ -95,7 +96,8 @@ DateTime nextWeekStart(DateTime now) {
   return DateTime(d.year, d.month, d.day + 1);
 }
 
-/// The next seven days from [nextWeekStart], leaving out weekend days with nothing on them.
+/// The next seven days from [nextWeekStart], leaving out weekend days (and
+/// holidays that count as days off) with nothing on them.
 List<WeekDay> nextWeek(AppData data, DateTime now) {
   final start = nextWeekStart(now);
   final out = <WeekDay>[];
@@ -103,7 +105,7 @@ List<WeekDay> nextWeek(AppData data, DateTime now) {
     final day = DateTime(start.year, start.month, start.day + i);
     final due = dueOn(data, day);
     final meetings = data.workMeetings.where((m) => !m.allDay && _day(m.start) == day).length;
-    final weekend = day.weekday >= DateTime.saturday;
+    final weekend = isDayOff(day);
     if (weekend && due.isEmpty && meetings == 0) continue;
     final layout = layoutDay(data, day);
     out.add(WeekDay(
@@ -119,9 +121,9 @@ List<WeekDay> nextWeek(AppData data, DateTime now) {
 
 /// The next working day after [now] (for "Mon" on a slipped task).
 DateTime nextWorkday(DateTime now) {
-  var d = DateTime(now.year, now.month, now.day + 1);
-  while (d.weekday >= DateTime.saturday) {
-    d = DateTime(d.year, d.month, d.day + 1);
-  }
-  return d;
+  final d = DateTime(now.year, now.month, now.day + 1);
+  return onWorkday(d);
 }
+
+/// Item 118: the day of next week to plan: its first working day.
+DateTime nextPlanDay(DateTime now) => onWorkday(nextWeekStart(now));

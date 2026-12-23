@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../critical_path.dart';
 import '../gantt.dart';
+import '../holidays.dart';
 import '../models.dart';
 import '../store.dart';
 import '../widgets/burn_down_chart.dart';
@@ -600,11 +601,16 @@ class _GanttPageState extends State<GanttPage> {
               Builder(builder: (context) {
                 final d = addDays(first, i);
                 final today = daysBetween(d, now) == 0;
-                return Container(
+                final holiday = Holidays.nameOf(d);
+                final cell = Container(
                   width: _dayW,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: today ? scheme.primary : (isWeekend(d) ? scheme.surfaceContainerHighest : null),
+                    color: today
+                        ? scheme.primary
+                        : holiday != null
+                            ? scheme.tertiaryContainer
+                            : (isWeekend(d) ? scheme.surfaceContainerHighest : null),
                     borderRadius: today ? BorderRadius.circular(6) : null,
                   ),
                   child: Text(
@@ -614,6 +620,9 @@ class _GanttPageState extends State<GanttPage> {
                     maxLines: 1,
                   ),
                 );
+                return holiday == null
+                    ? cell
+                    : Tooltip(message: '${DateFormat('EEE d MMM').format(d)}: $holiday', triggerMode: TooltipTriggerMode.tap, child: cell);
               }),
           ]),
         ),
@@ -1178,7 +1187,7 @@ class _GridPainter extends CustomPainter {
       ..strokeWidth = 1;
     for (var i = 0; i < days; i++) {
       final d = addDays(first, i);
-      if (isWeekend(d)) canvas.drawRect(Rect.fromLTWH(i * dayW, 0, dayW, size.height), weekend);
+      if (isDayOff(d)) canvas.drawRect(Rect.fromLTWH(i * dayW, 0, dayW, size.height), weekend);
       if (d.weekday == DateTime.monday) canvas.drawLine(Offset(i * dayW, 0), Offset(i * dayW, size.height), line);
     }
     final t = daysBetween(first, now);
