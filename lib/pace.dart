@@ -13,7 +13,7 @@ enum Pace {
 
 /// Work done and time gone for one task or step, with the verdict.
 class PaceInfo {
-  const PaceInfo({this.done, this.used, this.verdict, this.stepsBehind});
+  const PaceInfo({this.done, this.used, this.verdict, this.stepsBehind, this.pastDeadline = false});
 
   /// Share of work done, 0 to 1; null when there is nothing to measure it by (no steps and no
   /// progress set by hand).
@@ -29,6 +29,9 @@ class PaceInfo {
   /// For a task measured by its steps: about how many steps behind (or ahead, negative).
   final int? stepsBehind;
 
+  /// Item 119: planned to finish after its deadline, however much is done.
+  final bool pastDeadline;
+
   bool get overdue => (used ?? 0) >= 1;
 
   /// "Behind by 2 steps", "On pace", "Overdue", or null.
@@ -36,6 +39,7 @@ class PaceInfo {
     final v = verdict;
     if (v == null) return null;
     if (v == Pace.behind && overdue && (done ?? 0) < 1) return 'Overdue';
+    if (pastDeadline) return 'Plan misses deadline';
     final n = stepsBehind;
     if (v == Pace.behind && n != null && n > 0) return 'Behind by $n step${n == 1 ? '' : 's'}';
     return v.label;
@@ -68,9 +72,10 @@ bool hasProgress(Task t) => t.progress != null || t.steps.isNotEmpty;
 PaceInfo taskPace(Task t, DateTime now) {
   if (t.closedAt != null || t.habit) return PaceInfo.none;
   final done = hasProgress(t) ? t.progressShare : null;
-  final used = timeUsed(paceStart(t, now), t.dueAt, now);
+  final used = timeUsed(paceStart(t, now), t.finalDue, now);
   if (used == null) return PaceInfo(done: done);
   if (used >= 1) return PaceInfo(done: done, used: used, verdict: Pace.behind);
+  if (t.planPastDeadline) return PaceInfo(done: done, used: used, verdict: Pace.behind, pastDeadline: true);
   if (done == null) return PaceInfo(used: used);
   final gap = used - done;
   // Measured by steps: half a step either way counts as on pace. By hand: ten percent.

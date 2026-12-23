@@ -63,18 +63,20 @@ TaskStep? nextStep(Task t, [AppData? data]) {
 (double, List<String>) scoreTask(AppData data, Task t, DateTime now) {
   var score = 0.0;
   final why = <String>[];
-  final due = t.dueAt;
+  final due = t.dueBy;
   if (due != null) {
+    // Item 119: say when it is the deadline that presses.
+    final last = due == t.deadline && due != t.dueAt;
     final days = daysBetween(now, due);
     if (due.isBefore(now)) {
       score += 100 + min(30, -days * 3);
-      why.add('Overdue');
+      why.add(last ? 'Past its deadline' : 'Overdue');
     } else if (days == 0) {
       score += 80;
-      why.add('Due today');
+      why.add(last ? 'Deadline today' : 'Due today');
     } else if (days <= 7) {
       score += 60 - days * 6;
-      why.add(days == 1 ? 'Due tomorrow' : 'Due in $days days');
+      why.add('${last ? 'Deadline' : 'Due'} ${days == 1 ? 'tomorrow' : 'in $days days'}');
     } else {
       score += max(0, 15 - days / 3);
     }

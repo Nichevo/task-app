@@ -1997,3 +1997,21 @@ Idea A from the December review.
   the last working day. A weekly repeat moved off a holiday remembers its day (`planned`).
 - Tests: test/holidays_test.dart; test/flutter_test_config.dart turns New Zealand's days off for
   the other tests, as many of them plan from today's date.
+
+### 119: a deadline next to the planned finish (version 1.14.1)
+
+Idea B from the December review.
+
+- `Task.deadline` ('deadline' in the file), only ever set by hand. With one, `dueAt` is the planned
+  finish; without one `dueAt` is both, as before (and still never moved, item 116).
+- `Task.finalDue` (deadline, else due) is what a task is held to: lateness on the chart, slack,
+  as late as possible, pace, on time in the statistics, repeats. `Task.dueBy` (whichever comes
+  first) is what makes it urgent: filters, colours, suggestions, focus modes, widgets.
+- gantt.dart: `movePlanTo` moves bar and planned finish in both directions, `finishWithBar` keeps
+  the planned finish at the bar's end, `deadlineTrouble` says what is wrong. A planned finish
+  picked by hand moves the bar there and fixes it (`AppStore._barToDue`).
+- Repeats and Skip step on from the deadline; the planned finish keeps its distance, and a plan
+  that ended late starts on time in the next round.
+- Gantt chart: a flag on the deadline, "Set deadlines" for all tasks shown
+  (`AppStore.deadlinesFromDue`). Reminder ids: task base + 9 and + 10.
+- Tests: test/deadline_test.dart.

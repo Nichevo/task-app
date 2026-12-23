@@ -475,7 +475,7 @@ class ModeNow {
     final m = mode;
     if (m == null) return null;
     if (t.alwaysShow) return 'Always shows';
-    final due = t.dueAt;
+    final due = t.dueBy;
     if (m.overdue && due != null && due.isBefore(now)) return 'Overdue';
     final limit = m.due.limit(now);
     if (limit != null && due != null && due.isBefore(limit)) {

@@ -92,6 +92,7 @@ String _prompt(AppData data, Task t, DateTime now) {
     'Task: ${t.title}',
     if (t.notes.trim().isNotEmpty) 'Notes:\n${t.notes.trim()}',
     if (data.category(t.categoryId) != null) 'Category: ${data.category(t.categoryId)!.name}',
+    if (t.deadline != null) 'Deadline: ${fmt.format(t.deadline!)}',
     if (t.dueAt != null) 'Due: ${fmt.format(t.dueAt!)} (today is ${fmt.format(now)})',
     if (t.steps.isNotEmpty) 'Steps they already have:\n${t.steps.map((s) => '- ${s.title}').join('\n')}',
   ].join('\n\n');

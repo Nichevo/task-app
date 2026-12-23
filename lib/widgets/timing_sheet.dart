@@ -119,6 +119,15 @@ class _TimingSheetState extends State<_TimingSheet> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(_title, style: theme.textTheme.titleLarge),
           if (about.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(about, style: hint)),
+          // Item 119.
+          if (s == null && t.deadline != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                ['Deadline ${fmt.format(t.deadline!)}', ?deadlineTrouble(t, data, DateTime.now())].join(' · '),
+                style: deadlineTrouble(t, data, DateTime.now()) == null ? hint : TextStyle(color: theme.colorScheme.error),
+              ),
+            ),
           const SizedBox(height: 14),
           Text('When should it happen?', style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
           const SizedBox(height: 6),

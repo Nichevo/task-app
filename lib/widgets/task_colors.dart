@@ -15,7 +15,7 @@ double ageProgress(Task t, double hoursToRed, {bool byDue = false, DateTime? now
   now ??= DateTime.now();
   final start = t.colourStart(now);
   final age = now.difference(start).inMinutes / 60;
-  final due = t.dueAt;
+  final due = t.dueBy;
   final span = byDue && due != null ? due.difference(start).inMinutes / 60 : hoursToRed;
   return span <= 0 ? double.maxFinite : age / span;
 }

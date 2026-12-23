@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../models.dart';
 import '../day_plan.dart' show suggestDrive;
-import '../gantt.dart' show daysBetween;
+import '../gantt.dart' show daysBetween, deadlineTrouble;
 import '../pace.dart';
 import '../task_list.dart';
 import 'link_text.dart';
@@ -238,7 +238,8 @@ class TaskBlock extends StatelessWidget {
                                 ),
                               // Item 96: less done than the time gone says, or overdue.
                               if (!archived && taskPace(task, DateTime.now()).verdict == Pace.behind)
-                                _badge(Icons.hourglass_bottom, 'Behind: less done than the time gone', ink),
+                                _badge(Icons.hourglass_bottom,
+                                    task.planPastDeadline ? 'Planned to finish after its deadline' : 'Behind: less done than the time gone', ink),
                               if (task.repeat != null) _badge(Icons.repeat, task.repeat!.describe(), ink),
                               if (task.isSnoozed(DateTime.now())) _badge(Icons.snooze, 'Snoozed', ink),
                             ]),
@@ -508,8 +509,9 @@ List<CardChip> cardChips(Task t, DateTime now,
   if (r != null) {
     final d = r.describe();
     var text = 'Repeats ${d.isEmpty ? '' : d[0].toLowerCase()}${d.length > 1 ? d.substring(1) : ''}';
-    if (!archived && !r.fromCompletion && t.dueAt != null) {
-      final next = r.nextDue(due: t.dueAt, completedAt: t.dueAt!.isAfter(now) ? t.dueAt! : now);
+    final base = t.finalDue;
+    if (!archived && !r.fromCompletion && base != null) {
+      final next = r.nextDue(due: base, completedAt: base.isAfter(now) ? base : now);
       text += r.allows(next) ? ', next ${DateFormat(next.year == now.year ? 'd MMM' : 'd MMM yyyy').format(next)}' : ', this is the last one';
     }
     out.add(CardChip(text));
@@ -521,6 +523,12 @@ List<CardChip> cardChips(Task t, DateTime now,
     if (slot != null) out.add(CardChip('Day plan ${shortWhen(slot.start, now)}'));
     final due = t.dueAt;
     final before = t.remindBefore ?? data?.defaultRemindBefore ?? 0;
+    // Item 119.
+    if (t.deadline case final last?) {
+      final trouble = data == null ? null : deadlineTrouble(t, data, now);
+      out.add(CardChip('Deadline ${shortWhen(last, now)}${trouble == null ? '' : ' · ${last.isBefore(now) ? 'passed' : 'plan ends later'}'}',
+          warn: trouble != null));
+    }
     if (due != null && before > 0) {
       final at = due.subtract(Duration(minutes: before));
       if (at.isAfter(now)) out.add(CardChip('Reminder ${shortWhen(at, now)}'));
@@ -543,7 +551,7 @@ List<CardChip> cardChips(Task t, DateTime now,
   }
   if (!archived) {
     final pace = taskPace(t, now);
-    if (pace.verdict == Pace.behind && pace.done != null && pace.used != null && !pace.overdue) {
+    if (pace.verdict == Pace.behind && pace.done != null && pace.used != null && !pace.overdue && !pace.pastDeadline) {
       out.add(CardChip(
           'Behind: ${(pace.done! * 100).round()}% done, ${(pace.used!.clamp(0, 1) * 100).round()}% of the time gone',
           warn: true));

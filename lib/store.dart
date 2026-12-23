@@ -1268,7 +1268,7 @@ class AppStore extends ChangeNotifier {
   /// ends, which can only be ticked off or deleted).
   bool canSkip(Task t, {DateTime? at}) {
     final r = t.repeat;
-    return r != null && r.allows(r.nextDue(due: t.dueAt, completedAt: at ?? DateTime.now()));
+    return r != null && r.allows(r.nextDue(due: t.finalDue, completedAt: at ?? DateTime.now()));
   }
 
   /// Moves a repeating task on to its next due date without ticking it off: same task, checklist
@@ -1277,14 +1277,22 @@ class AppStore extends ChangeNotifier {
   VoidCallback skip(Task t, {DateTime? at}) {
     final now = at ?? DateTime.now();
     if (!canSkip(t, at: now)) return () {};
-    final oldDue = t.dueAt, oldSnooze = t.snoozedUntil;
+    // Item 119: with a deadline the rule counts from that and the planned finish moves as much.
+    final oldPlan = t.dueAt, oldDeadline = t.deadline;
+    final oldDue = t.finalDue, oldSnooze = t.snoozedUntil;
     final oldSteps = {for (final st in t.steps) st.id: st.done};
     final oldMoves = {for (final st in t.steps) st.id: st.moves.length};
     final record = SkipRecord(taskId: t.id, series: t.series, at: now, due: oldDue, missed: missedCycles(t, now));
     data.skips[record.key] = record;
     final oldRepeat = t.repeat;
     final (nextDue, rule) = t.repeat!.next(due: oldDue, completedAt: now);
-    t.dueAt = nextDue;
+    if (oldDeadline == null || oldPlan == null) {
+      t.dueAt = nextDue;
+    } else {
+      final plan = shiftBetween(oldDeadline, nextDue)(oldPlan);
+      t.dueAt = plan.isAfter(nextDue) ? nextDue : plan;
+    }
+    if (oldDeadline != null) t.deadline = nextDue;
     // Item 114 F: a skipped time counts towards "after N times".
     t.repeat = rule.left == null ? rule : rule.copyWith(left: rule.left! - 1);
     // Item 116: its start, dated steps and planned times move along, as they do on a new repeat.
@@ -1315,7 +1323,8 @@ class AppStore extends ChangeNotifier {
     return () {
       data.skips.remove(record.key);
       t.repeat = oldRepeat;
-      t.dueAt = oldDue;
+      t.dueAt = oldPlan;
+      t.deadline = oldDeadline;
       t.startAt = oldStart;
       oldDates.forEach((st, d) {
         st.startAt = d.$1;
@@ -1584,6 +1593,7 @@ class AppStore extends ChangeNotifier {
         t.repeat = null;
       }
       t.dueAt = null;
+      t.deadline = null;
       t.snoozedUntil = null;
     }
     t.habit = on;
@@ -1887,6 +1897,7 @@ class AppStore extends ChangeNotifier {
 
   /// Call after the task page changes a Gantt field (start, length, dates).
   void ganttChanged(Task t) {
+    finishWithBar(t, data);
     _notePlan(t);
     keepTaskTimings();
     changed(task: t);
@@ -1902,6 +1913,7 @@ class AppStore extends ChangeNotifier {
       if (bar != null) t.startAt = bar.start;
     }
     shiftDates(t, days);
+    finishWithBar(t, data);
     // Item 114 D: a bar dragged by hand stays where it was put.
     if (t.timing == Timing.asap.id || t.timing == Timing.alap.id) t.timing = Timing.fixed.id;
     changed(task: t);
@@ -1919,8 +1931,9 @@ class AppStore extends ChangeNotifier {
     if (t.takesDays != null) {
       t.takesDays = workDays(bar.start, day, weekends: weekendsFor(t, data));
       t.takesMinutes = null;
+      finishWithBar(t, data);
     } else {
-      final old = t.dueAt;
+      final old = t.dueAt ?? t.deadline;
       t.dueAt = DateTime(day.year, day.month, day.day, old?.hour ?? 17, old?.minute ?? 0);
     }
     changed(task: t);
@@ -1936,6 +1949,7 @@ class AppStore extends ChangeNotifier {
         if (bar != null) f.startAt = bar.start;
       }
       shiftDates(f, days);
+      finishWithBar(f, data);
       changed(task: f);
     });
   }
@@ -2906,13 +2920,19 @@ class AppStore extends ChangeNotifier {
   /// due by then, and its unticked planned times that day. Returns how to undo it.
   VoidCallback rollTask(Task t, DateTime from, DateTime to) {
     final plan = rollPlan(t, from, to);
-    final oldDue = t.dueAt;
+    final oldDue = t.dueAt, oldStart = t.startAt, oldTiming = t.timing;
     final oldStarts = {for (final s in plan.slots.keys) s: s.start};
-    if (plan.due != null) t.dueAt = plan.due;
+    if (plan.due != null) {
+      t.dueAt = plan.due;
+      _barToDue(t);
+    }
     plan.slots.forEach((s, at) => s.start = at);
     changed(task: t);
     return () {
-      t.dueAt = oldDue;
+      t
+        ..dueAt = oldDue
+        ..startAt = oldStart
+        ..timing = oldTiming;
       oldStarts.forEach((s, at) => s.start = at);
       changed(task: t);
     };
@@ -2920,7 +2940,57 @@ class AppStore extends ChangeNotifier {
 
   void setDue(Task t, DateTime? due) {
     t.dueAt = due;
+    _barToDue(t);
     changed(task: t);
+  }
+
+  /// Item 119: with a deadline of its own, a due date set by hand is where the plan should end:
+  /// the bar goes there and stays.
+  void _barToDue(Task t) {
+    final due = t.dueAt;
+    if (!t.gantt || t.deadline == null || due == null) return;
+    if (t.timing != null) t.timing = Timing.fixed.id;
+    if (t.milestone || t.startAt == null) return;
+    if (t.takesDays case final n?) {
+      t.startAt = workStart(due, n, weekends: weekendsFor(t, data));
+      finishWithBar(t, data);
+    } else if (t.startAt!.isAfter(due)) {
+      t.startAt = dayOf(due);
+    }
+  }
+
+  /// Item 119: the date [t] really has to be done by (null takes it away). A task without a due
+  /// date is planned to finish on it.
+  void setDeadline(Task t, DateTime? deadline) {
+    t.deadline = deadline;
+    if (deadline != null) {
+      t.dueAt ??= deadline;
+      finishWithBar(t, data);
+    }
+    keepTaskTimings();
+    changed(task: t);
+  }
+
+  /// Item 119: gives each of [tasks] that has a due date but no deadline a deadline on that date,
+  /// so the plan can move without losing it. Returns how many, and how to undo it.
+  (int, VoidCallback) deadlinesFromDue(Iterable<Task> tasks) {
+    final old = {
+      for (final t in tasks)
+        if (t.closedAt == null && !t.habit && t.deadline == null && t.dueAt != null) t: (t.dueAt, t.startAt),
+    };
+    for (final t in old.keys) {
+      setDeadline(t, t.dueAt);
+    }
+    return (
+      old.length,
+      () => old.forEach((t, d) {
+            t
+              ..deadline = null
+              ..dueAt = d.$1
+              ..startAt = d.$2;
+            changed(task: t);
+          }),
+    );
   }
 
   // --- Checklists ---
@@ -3175,6 +3245,7 @@ class AppStore extends ChangeNotifier {
   void setTiming(Task t, TaskStep? s, Timing? timing) {
     if (s == null) {
       t.timing = timing?.id;
+      if (timing == Timing.finishBy && t.deadline != null) t.dueAt = t.deadline;
       if (timing == Timing.finishBy && t.dueAt == null) {
         final bar = barFor(t, data);
         if (bar != null) t.dueAt = DateTime(bar.end.year, bar.end.month, bar.end.day, 17);
@@ -3332,6 +3403,7 @@ class AppStore extends ChangeNotifier {
       ..takesMinutes = s.takesMinutes
       ..splitFrom = t.id
       ..dueAt = s.dueAt ?? t.dueAt
+      ..deadline = s.dueAt == null ? t.deadline : null
       ..remindBefore = s.dueAt != null ? s.remindBefore : t.remindBefore;
     final onBoardAsStep = t.boardSteps.contains(s) && s.placed;
     if (onBoardAsStep) {

@@ -36,6 +36,7 @@ class Task {
     required this.createdAt,
     this.notes = '',
     this.dueAt,
+    this.deadline,
     this.closedAt,
     this.categoryId,
     this.starred = false,
@@ -114,7 +115,7 @@ class Task {
     'stepsBoard', 'emails', 'ref', 'box', 'waiting', 'splitFrom', 'gantt', 'start', 'takes', 'takesMin', 'weekends',
     'alsoAfter', 'lag', 'milestone', 'progress', 'planStart', 'planDue', 'worked', 'wAt',
     'habit', 'hGoal', 'hTimes', 'hDays', 'hFree', 'hRemind', 'hPauses', 'dayPlan', 'slots', 'always', 'focus',
-    'where', 'driveBefore', 'driveAfter', 'tags', 'timing',
+    'where', 'driveBefore', 'driveAfter', 'tags', 'timing', 'deadline',
   };
 
   final String id;
@@ -122,7 +123,24 @@ class Task {
   String notes;
   final DateTime createdAt;
   DateTime? dueAt;
+
+  /// Item 119: the date it really has to be done by, set by hand and never moved by the app. With
+  /// one, [dueAt] is the planned finish, which the Gantt chart may shift. Null: [dueAt] is both.
+  DateTime? deadline;
   DateTime? closedAt;
+
+  /// The date to hold it to: the deadline, or the due date when it has none.
+  DateTime? get finalDue => deadline ?? dueAt;
+
+  /// The next date to have it done for: the due date or the deadline, whichever comes first.
+  DateTime? get dueBy {
+    final due = dueAt, last = deadline;
+    if (due == null || last == null) return due ?? last;
+    return last.isBefore(due) ? last : due;
+  }
+
+  /// Still open and planned to finish after its deadline.
+  bool get planPastDeadline => closedAt == null && deadline != null && dueAt != null && dueAt!.isAfter(deadline!);
 
   /// The [TaskCategory] it belongs to; null for none.
   String? categoryId;
@@ -368,7 +386,8 @@ class Task {
   /// Item 117: [early] says what a tick well before the due date does (see [EarlyTick]).
   Task? nextRepeat(DateTime completedAt, {EarlyTick early = EarlyTick.moveOn}) {
     final r = repeat!;
-    final due = dueAt;
+    // Item 119: with a deadline the rule counts from that, as the planned finish may have moved.
+    final due = finalDue;
     final (nextDue, rule) = due != null && early != EarlyTick.moveOn && r.isEarly(due, completedAt)
         ? (early == EarlyTick.keepDate ? (due, r) : r.fromTick(due, completedAt))
         : r.next(due: due, completedAt: completedAt);
@@ -388,10 +407,15 @@ class Task {
       ..matrixBox = matrixBox
       ..source = TaskSource.repeat;
     next.tags.addAll(tags);
-    next.dueAt = nextDue;
     // Each repeat starts with the checklist unticked. Step dates (item 61) keep their distance
     // from the task's due date; without one to measure from they are left off.
-    final shift = dueAt == null ? null : shiftBetween(dueAt!, nextDue);
+    final shift = due == null ? null : shiftBetween(due, nextDue);
+    next.dueAt = deadline == null || shift == null || dueAt == null ? nextDue : shift(dueAt!);
+    if (deadline != null) {
+      next.deadline = nextDue;
+      // A plan that ran late this time starts out on time the next.
+      if (next.dueAt!.isAfter(nextDue)) next.dueAt = nextDue;
+    }
     // Item 72: the next copy stays on the Gantt chart, its start the same distance before its due.
     next
       ..gantt = gantt
@@ -446,6 +470,7 @@ class Task {
         'notes': notes,
         'createdAt': createdAt.toIso8601String(),
         'dueAt': dueAt?.toIso8601String(),
+        if (deadline != null) 'deadline': deadline!.toIso8601String(),
         'closedAt': closedAt?.toIso8601String(),
         'updatedAt': updatedAt.toUtc().toIso8601String(),
         if (categoryId != null) 'categoryId': categoryId,
@@ -511,6 +536,7 @@ class Task {
         notes: j['notes'] as String? ?? '',
         createdAt: DateTime.parse(j['createdAt'] as String),
         dueAt: _date(j['dueAt']),
+        deadline: _date(j['deadline']),
         closedAt: _date(j['closedAt']),
         updatedAt: _date(j['updatedAt']),
         categoryId: j['categoryId'] as String?,
@@ -1340,12 +1366,12 @@ class DoneRecord {
   factory DoneRecord.of(Task t, DateTime at, {String? mode, bool outside = false, int? est, int? act}) => DoneRecord(
         at: at,
         tookMinutes: at.difference(t.createdAt).inMinutes,
-        onTime: t.dueAt == null ? null : !at.isAfter(t.dueAt!),
+        onTime: t.finalDue == null ? null : !at.isAfter(t.finalDue!),
         categoryId: t.categoryId,
         source: t.source,
         title: t.title,
         series: t.repeat != null || t.seriesId != null ? t.series : null,
-        lateMinutes: t.dueAt == null ? null : at.difference(t.dueAt!).inMinutes,
+        lateMinutes: t.finalDue == null ? null : at.difference(t.finalDue!).inMinutes,
         missed: missedCycles(t, at),
         stageMinutes: t.moves.isEmpty ? null : minutesPerStage(t, at),
         mode: mode,
@@ -1406,7 +1432,7 @@ DateTime Function(DateTime) shiftBetween(DateTime from, DateTime to) {
 /// due date and [at] (not counting the one it is due for). 0 for other tasks.
 int missedCycles(Task t, DateTime at) {
   var r = t.repeat;
-  final due = t.dueAt;
+  final due = t.finalDue;
   if (r == null || r.fromCompletion || due == null) return 0;
   var n = 0;
   var d = due;

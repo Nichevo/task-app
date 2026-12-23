@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../models.dart';
 import 'task_block.dart' show shortWhen;
@@ -134,6 +135,10 @@ class SimpleTaskCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text.rich(TextSpan(children: [
               TextSpan(text: simpleDue(t.dueAt, now), style: late ? red : hint),
+              if (t.deadline case final last? when last != t.dueAt)
+                TextSpan(
+                    text: ' · Deadline ${DateFormat('EEE d MMM').format(last)}',
+                    style: last.isBefore(now) || t.planPastDeadline ? red : hint),
               for (final d in details) TextSpan(text: ' · $d', style: hint),
             ])),
           ]),

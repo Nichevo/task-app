@@ -1244,6 +1244,10 @@ class _KanbanCard extends StatelessWidget {
                           if (due != null)
                             Text('Due ${_due.format(due)}',
                                 style: soft.copyWith(fontWeight: due.isBefore(now) ? FontWeight.bold : null)),
+                          // Item 119.
+                          if (task.deadline case final last? when last != due)
+                            Text('Deadline ${_due.format(last)}',
+                                style: soft.copyWith(fontWeight: last.isBefore(now) || task.planPastDeadline ? FontWeight.bold : null)),
                           if (countInMeta) Text('${task.stepsDone}/${task.steps.length}', style: soft),
                           if (task.estimate != null) Text(shortMinutes(task.estimate!), style: soft),
                           // Item 75: only when any day this week is ticked.

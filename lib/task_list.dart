@@ -38,7 +38,7 @@ const sortLabels = {
 
 /// Whether [t] passes the chip. Overdue tasks always show under the date chips.
 bool passesFilter(Task t, QuickFilter f, DateTime now) {
-  final due = t.dueAt;
+  final due = t.dueBy;
   final days = f.days;
   if (days != null) {
     if (due == null) return false;
@@ -152,7 +152,7 @@ List<Task> sortTasks(List<Task> tasks, AppData data, DateTime now) {
   final position = {for (final (i, t) in data.active.indexed) t.id: i};
   int byHand(Task a, Task b) => (position[a.id] ?? 1 << 30).compareTo(position[b.id] ?? 1 << 30);
   int byDue(Task a, Task b) {
-    final x = a.dueAt, y = b.dueAt;
+    final x = a.dueBy, y = b.dueBy;
     if (x == null && y == null) return 0;
     if (x == null) return 1; // no date last
     if (y == null) return -1;

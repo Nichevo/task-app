@@ -101,6 +101,8 @@ class GanttBar {
   final Task task;
   final DateTime start;
   final DateTime end;
+
+  /// The date it is held to: the task's deadline, or its due date when it has none.
   final DateTime? due;
   final bool guessedStart;
 
@@ -115,11 +117,14 @@ class GanttBar {
 
 /// The bar for [t], or null when it has neither a start nor a due date ("Needs dates").
 GanttBar? barFor(Task t, AppData data) {
-  final due = t.dueAt == null ? null : dayOf(t.dueAt!);
+  // Item 119: drawn to its planned finish, and held to its deadline when it has one.
+  final plan = t.dueAt ?? t.deadline;
+  final due = plan == null ? null : dayOf(plan);
+  final last = t.finalDue == null ? null : dayOf(t.finalDue!);
   final weekends = weekendsFor(t, data);
   if (t.milestone) {
     final day = due ?? (t.startAt == null ? null : dayOf(t.startAt!));
-    return day == null ? null : GanttBar(t, day, day, due: due);
+    return day == null ? null : GanttBar(t, day, day, due: last);
   }
   final start = t.startAt == null ? null : dayOf(t.startAt!);
   if (start != null) {
@@ -129,12 +134,12 @@ GanttBar? barFor(Task t, AppData data) {
         : due != null && !due.isBefore(start)
             ? due
             : start;
-    return GanttBar(t, start, end, due: due);
+    return GanttBar(t, start, end, due: last);
   }
   if (due != null) {
     final takes = t.takesDays;
     return GanttBar(t, takes == null ? due : workStart(due, takes, weekends: weekends), due,
-        due: due, guessedStart: true);
+        due: last, guessedStart: true);
   }
   return null;
 }
@@ -419,8 +424,42 @@ Map<Task, int> pushPlan(Task t, AppData data) {
   return out;
 }
 
-/// Moves [t]'s start and due date by [days] (its time of day stays).
+// --- Deadlines (item 119) ---
+
+DateTime _onDayOf(DateTime day, DateTime time) => DateTime(day.year, day.month, day.day, time.hour, time.minute);
+
+/// With a deadline of its own, [t]'s due date is its planned finish: puts it where the bar ends.
+void finishWithBar(Task t, AppData data) {
+  if (!t.gantt || t.deadline == null || t.milestone || t.startAt == null || t.takesDays == null) return;
+  t.dueAt = _onDayOf(barFor(t, data)!.end, t.dueAt ?? t.deadline!);
+}
+
+/// Moves the bar and planned finish of [t], which has a deadline of its own, so it starts on
+/// [start] and takes as many days of work as now.
+void movePlanTo(Task t, DateTime start, AppData data) {
+  final bar = barFor(t, data)!;
+  final weekends = weekendsFor(t, data);
+  final end = t.milestone ? start : workEnd(start, workDays(bar.start, bar.end, weekends: weekends), weekends: weekends);
+  if (t.startAt != null || !t.milestone && bar.length > 1) t.startAt = dayOf(start);
+  t.dueAt = _onDayOf(end, t.dueAt ?? t.deadline!);
+}
+
+/// What is wrong with [t]'s deadline, or null: it has passed, or the plan ends after it.
+String? deadlineTrouble(Task t, AppData data, DateTime now) {
+  final last = t.deadline;
+  if (last == null || t.closedAt != null) return null;
+  if (last.isBefore(now)) return 'The deadline has passed';
+  var end = t.dueAt;
+  final bar = t.gantt ? barFor(t, data) : null;
+  if (bar != null && (end == null || bar.end.isAfter(end))) end = bar.end;
+  if (end == null || !end.isAfter(last)) return null;
+  final days = daysBetween(last, end);
+  return days == 0 ? 'Planned to finish later that day' : 'Planned to finish $days day${days == 1 ? '' : 's'} after the deadline';
+}
+
+/// Moves [t]'s start and due date by [days] (its time of day stays). A deadline stays put.
 void shiftDates(Task t, int days) {
+  if (t.deadline != null) t.dueAt ??= t.deadline;
   if (t.startAt != null) t.startAt = addDays(t.startAt!, days);
   if (t.dueAt != null) t.dueAt = addDays(t.dueAt!, days);
 }

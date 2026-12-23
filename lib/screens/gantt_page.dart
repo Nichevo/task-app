@@ -222,6 +222,33 @@ class _GanttPageState extends State<GanttPage> {
     if (push == GanttPush.always) store.pushLater(plan);
   }
 
+  /// Item 119: turns the due dates of the tasks shown into deadlines.
+  Future<void> _setDeadlines() async {
+    final tasks = [
+      for (final t in _tasks(DateTime.now()))
+        if (t.closedAt == null && t.deadline == null && t.dueAt != null) t,
+    ];
+    final n = tasks.length;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Set a deadline on $n task${n == 1 ? '' : 's'}?'),
+        content: const Text('Each due date shown here is kept as the deadline, which never moves. '
+            'The chart can then move the planned finish, and warns when a plan ends after its deadline.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Set deadlines')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final (count, undo) = store.deadlinesFromDue(tasks);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('$count deadline${count == 1 ? '' : 's'} set'),
+      action: SnackBarAction(label: 'Undo', onPressed: undo),
+    ));
+  }
+
   Future<void> _giveDates(Task t) async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -437,6 +464,13 @@ class _GanttPageState extends State<GanttPage> {
           selected: _showTicked,
           onSelected: (v) => setState(() => _showTicked = v),
         ),
+        // Item 119: so the plan can move without losing the dates that matter.
+        if (_tasks(DateTime.now()).any((t) => t.closedAt == null && t.deadline == null && t.dueAt != null))
+          ActionChip(
+            avatar: const Icon(Icons.flag_outlined, size: 18),
+            label: const Text('Set deadlines'),
+            onPressed: _setDeadlines,
+          ),
         Text(
           '$count on the chart${clashCount == 0 ? '' : ' · $clashCount clash${clashCount == 1 ? '' : 'es'}'}',
           style: TextStyle(color: clashCount == 0 ? null : Theme.of(context).colorScheme.error),
@@ -681,7 +715,7 @@ class _GanttPageState extends State<GanttPage> {
         : clash
             ? 'Starts before what it comes after ends'
             : bar.late
-                ? 'Ends ${bar.lateDays} day${bar.lateDays == 1 ? '' : 's'} after due'
+                ? 'Ends ${bar.lateDays} day${bar.lateDays == 1 ? '' : 's'} after ${t.deadline != null ? 'its deadline' : 'due'}'
                 : t.milestone
                     ? 'Milestone · ${fmt.format(bar.start)}'
                     : '${fmt.format(bar.start)} to ${fmt.format(bar.end)}';
@@ -988,15 +1022,15 @@ class _GanttPageState extends State<GanttPage> {
         ),
       ));
     }
-    // The due date's flag, when it isn't the bar's end.
+    // The due date's flag, when it isn't the bar's end (a deadline's always, item 119).
     final due = bar.due;
-    if (due != null && !t.milestone && daysBetween(due, bar.end) != 0) {
+    if (due != null && (t.deadline != null || !t.milestone && daysBetween(due, bar.end) != 0)) {
       final x = xOf(due) + _dayW - 1;
       children.add(Positioned(
         left: x,
         top: 4,
         child: Tooltip(
-          message: 'Due ${DateFormat('EEE d MMM').format(due)}',
+          message: '${t.deadline != null ? 'Deadline' : 'Due'} ${DateFormat('EEE d MMM').format(due)}',
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(width: 2, height: 36, color: bar.late ? scheme.error : scheme.onSurfaceVariant),
             Icon(Icons.flag, size: 12, color: bar.late ? scheme.error : scheme.onSurfaceVariant),
@@ -1071,7 +1105,7 @@ class _GanttPageState extends State<GanttPage> {
     if (r == null) {
       return card([const Text('Nothing open with dates to work out a critical path.')]);
     }
-    final due = task?.dueAt ?? (r.anchor != r.finish ? r.anchor : null);
+    final due = task?.finalDue ?? (r.anchor != r.finish ? r.anchor : null);
     final gap = due == null ? null : workGap(r.finish, dayOf(due), weekends: r.weekends);
     final path = r.path;
     final spare = [for (final n in r.order) if (!n.item.done && !n.critical && n.slack > 0) n];
@@ -1080,7 +1114,7 @@ class _GanttPageState extends State<GanttPage> {
         [
           'Finishes ${fmt.format(r.finish)}',
           if (gap != null)
-            gap >= 0 ? '$gap working day${gap == 1 ? '' : 's'} before the due date' : '${-gap} working day${gap == -1 ? '' : 's'} late',
+            gap >= 0 ? '$gap working day${gap == 1 ? '' : 's'} before the ${task?.deadline != null ? 'deadline' : 'due date'}' : '${-gap} working day${gap == -1 ? '' : 's'} late',
         ].join(' · '),
         style: theme.textTheme.titleSmall?.copyWith(color: gap != null && gap < 0 ? theme.colorScheme.error : null),
       ),

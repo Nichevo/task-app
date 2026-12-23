@@ -68,6 +68,12 @@ List<Task> dueOn(AppData data, DateTime day) => [
         if (!t.habit && t.dueAt != null && _sameDay(t.dueAt!, day)) t,
     ];
 
+/// Item 119: open tasks with their deadline on [day] that aren't due that day as well.
+List<Task> deadlinesOn(AppData data, DateTime day) => [
+      for (final t in data.active)
+        if (!t.habit && t.deadline != null && _sameDay(t.deadline!, day) && !(t.dueAt != null && _sameDay(t.dueAt!, day))) t,
+    ];
+
 /// Open tasks (not habits) due before [day] started.
 List<Task> overdueBefore(AppData data, DateTime day) => [
       for (final t in data.active)
@@ -80,6 +86,7 @@ List<Task> overdueBefore(AppData data, DateTime day) => [
   final meetings = items.where((i) => i.meeting).length;
   final planned = items.where((i) => !i.meeting).length;
   final due = dueOn(data, at);
+  final deadlines = deadlinesOn(data, at);
   final overdue = overdueBefore(data, at);
   final first = items.where((i) => !i.start.isBefore(at)).firstOrNull;
   final day = DateFormat('EEEE').format(at);
@@ -90,9 +97,10 @@ List<Task> overdueBefore(AppData data, DateTime day) => [
   final body = [
     if (Holidays.nameOf(at) case final h?) '$h today.',
     if (first != null) 'First up: ${first.title} at ${_hm(first.start)}.',
+    if (deadlines.isNotEmpty) 'Deadline today: ${names(deadlines)}.',
     if (due.isNotEmpty) 'Due today: ${names(due)}.',
     if (overdue.isNotEmpty) '${_n(overdue.length, 'task')} overdue.',
-    if (first == null && due.isEmpty && overdue.isEmpty) 'Nothing due today.',
+    if (first == null && due.isEmpty && deadlines.isEmpty && overdue.isEmpty) 'Nothing due today.',
   ].join(' ');
   return (title, body);
 }

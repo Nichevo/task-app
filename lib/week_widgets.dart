@@ -111,6 +111,21 @@ Map<String, dynamic> weekWidgetData(AppData data, DateTime now) {
         'min': planLength(data, t),
       });
     }
+    // Item 119: a deadline on another day than the due date.
+    final last = t.deadline;
+    if (last != null && (due == null || dayKey(last) != dayKey(due))) {
+      final over = last.isBefore(today);
+      if (!over || due == null || !due.isBefore(today)) {
+        add(over ? today : last, {
+          'id': t.id,
+          'title': 'Deadline: ${t.title}',
+          if (!over) 'at': last.millisecondsSinceEpoch,
+          if (over) 'over': true,
+          'kind': 'task',
+          'min': 0,
+        });
+      }
+    }
     for (final s in t.steps) {
       final sd = s.dueAt ?? s.startAt;
       if (s.done || sd == null) continue;

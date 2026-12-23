@@ -31,7 +31,7 @@ class _PlanBackPageState extends State<PlanBackPage> {
   DateTime get _today => dayOf(widget.today ?? DateTime.now());
 
   DateTime _defaultFinish() {
-    final due = t.dueAt;
+    final due = t.finalDue;
     if (due != null) return due;
     final d = addDays(_today, 14);
     return DateTime(d.year, d.month, d.day, 17);
@@ -99,7 +99,7 @@ class _PlanBackPageState extends State<PlanBackPage> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   const Text('FINISH BY', style: TextStyle(fontSize: 11, letterSpacing: 1, color: Color(0xFFFFA45C))),
                   Text(fmt.format(_finish), style: const TextStyle(fontSize: 20)),
-                  Text('${t.dueAt == null ? 'pick a date' : 'due date'} · tap to change', style: const TextStyle(fontSize: 12)),
+                  Text('${t.deadline != null ? 'deadline' : t.dueAt == null ? 'pick a date' : 'due date'} · tap to change', style: const TextStyle(fontSize: 12)),
                 ]),
               ),
             ]),

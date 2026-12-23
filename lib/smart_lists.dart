@@ -146,7 +146,7 @@ bool passesSmartList(Task t, SmartList l, AppData data, DateTime now) {
   if (l.place != null && t.place != l.place) return false;
   if (l.behind && taskPace(t, now).verdict != Pace.behind) return false;
   if (l.maxMinutes != null && planLength(data, t) > l.maxMinutes!) return false;
-  final due = t.dueAt;
+  final due = t.dueBy;
   final today = DateTime(now.year, now.month, now.day);
   DateTime end(int days) => DateTime(today.year, today.month, today.day + days + 1);
   return switch (SmartDue.byName(l.due)) {
