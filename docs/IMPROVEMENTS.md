@@ -2044,3 +2044,16 @@ Idea D from the December review.
   mode, written by `AppStore._creditFocus` from this version on.
 - Names can be left out; notes, places, people and emails never go in.
 - Tests: test/ml_export_test.dart.
+
+### 122: a fuller Statistics view in the right-hand panel (version 1.14.4)
+
+On the Windows app the panel's Statistics view was two short lists in a lot of empty space.
+
+- `PanelStats` (`lib/screens/side_panel.dart`): headline tiles (6, 3 or 2 to a row, equal heights),
+  then cards in two columns from 700 px wide, one column below that.
+- New `PanelStat` cards: addedDone (now a 14-day added vs done chart), donePerWeek, openTrend,
+  dueSoon, timing, oldest (taps open the task). By category has done/open bars.
+- `PanelStat.version` / `panelStatsV`: saved picks from before get `PanelStat.addedInV2` once.
+- Chart widgets in stats_page.dart made public (StatBars, PairChart, ChartKey, StatTile, describeSpan).
+- Tests: test/panel_test.dart.
+

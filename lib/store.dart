@@ -594,7 +594,7 @@ class AppStore extends ChangeNotifier {
   final panelHidden = <PanelView>{};
 
   /// What the Statistics view shows.
-  final panelStats = <PanelStat>{PanelStat.week, PanelStat.category};
+  final panelStats = {...PanelStat.defaults};
 
   /// What opens when the Fold is unfolded.
   UnfoldOpens unfoldOpens = UnfoldOpens.panel;
@@ -630,6 +630,7 @@ class AppStore extends ChangeNotifier {
         if (panelRemember) 'panelLast': panelView.name,
         if (panelHidden.isNotEmpty) 'panelHidden': [for (final v in panelHidden) v.name],
         'panelStats': [for (final v in panelStats) v.name],
+        'panelStatsV': PanelStat.version,
         if (unfoldOpens != UnfoldOpens.panel) 'unfoldOpens': unfoldOpens.name,
         if (panelFraction != null) 'panelFraction': panelFraction,
         if (panelClosed) 'panelClosed': true,
@@ -648,6 +649,8 @@ class AppStore extends ChangeNotifier {
       panelStats
         ..clear()
         ..addAll([for (final n in s['panelStats'] as List) ?byName(PanelStat.values, n)]);
+      // Item 122: settings saved before the fuller panel get its new cards turned on once.
+      if ((s['panelStatsV'] as int? ?? 1) < 2) panelStats.addAll(PanelStat.addedInV2);
     }
     unfoldOpens = byName(UnfoldOpens.values, s['unfoldOpens']) ?? unfoldOpens;
     final f = s['panelFraction'];
@@ -3998,14 +4001,24 @@ enum PanelView {
 
 /// Item 59: the parts of the panel's Statistics view.
 enum PanelStat {
-  week('This week: done, streak, open, overdue'),
-  addedDone('Added and done, last 7 days'),
-  category('By category'),
+  week('Headline numbers: done, streak, open, overdue, on time'),
+  addedDone('Added vs done, last 14 days'),
+  donePerWeek('Done per week, last 12 weeks'),
+  openTrend('Open tasks, last 30 days'),
+  category('By category this week'),
+  dueSoon('Due in the next 7 days'),
+  timing('Early or late, last 30 days'),
+  oldest('Oldest open tasks'),
   source('By source'),
   board('Time in each board stage');
 
   const PanelStat(this.label);
   final String label;
+
+  /// Item 122: bumped when new cards join the defaults, so older saved picks get them once.
+  static const version = 2;
+  static const addedInV2 = {addedDone, donePerWeek, openTrend, dueSoon, timing, oldest};
+  static const defaults = {week, category, ...addedInV2};
 }
 
 /// Item 59: what opens when the phone is unfolded.

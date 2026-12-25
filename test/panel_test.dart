@@ -79,6 +79,8 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, 'Statistics'));
     await tester.pumpAndSettle();
     expect(find.text('This week'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('All statistics'), 300,
+        scrollable: find.descendant(of: find.byType(PanelStats), matching: find.byType(Scrollable)).first);
     expect(find.text('All statistics'), findsOneWidget);
   });
 
@@ -144,5 +146,37 @@ void main() {
     await tester.tap(find.widgetWithText(CheckboxListTile, 'By source'));
     await tester.pump();
     expect(s.panelStats, contains(PanelStat.source));
+  });
+
+  testWidgets('item 122: the wide statistics panel shows the fuller dashboard in two columns', (tester) async {
+    tester.view.physicalSize = const Size(820 * 3, 1400 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final s = AppStore();
+    final old = s.addTask('Old one', due: DateTime.now().subtract(const Duration(days: 1)));
+    s.addTask('Soon', due: DateTime.now().add(const Duration(days: 2)));
+    s.complete(s.addTask('Done one'));
+    Task? opened;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PanelStats(store: s, onOpen: (t) => opened = t))));
+    for (final title in ['Done today', 'Overdue', 'On time', 'Added vs done, last 14 days', 'Done per week', 'Open tasks',
+      'By category this week', 'Due in the next 7 days', 'Early or late', 'Oldest open tasks']) {
+      expect(find.text(title), findsWidgets, reason: title);
+    }
+    // Two columns: the first two cards sit side by side.
+    final a = tester.getTopLeft(find.text('Added vs done, last 14 days'));
+    final b = tester.getTopLeft(find.text('Done per week'));
+    expect(a.dy, b.dy);
+    expect(b.dx, greaterThan(a.dx + 300));
+    await tester.tap(find.text('Old one').last);
+    expect(opened, old);
+  });
+
+  test('item 122: older saved panel picks get the new statistics cards once', () async {
+    final s = AppStore();
+    await s.restoreDeviceSettings(DeviceBackup('pc', DateTime.now(), {'panelStats': ['week', 'source']}));
+    expect(s.panelStats, containsAll([PanelStat.week, PanelStat.source, ...PanelStat.addedInV2]));
+    expect(s.panelStats, isNot(contains(PanelStat.category)));
+    await s.restoreDeviceSettings(DeviceBackup('pc', DateTime.now(), {'panelStats': ['week'], 'panelStatsV': 2}));
+    expect(s.panelStats, {PanelStat.week});
   });
 }

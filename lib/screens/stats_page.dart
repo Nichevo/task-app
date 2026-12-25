@@ -51,16 +51,16 @@ class _StatsPageState extends State<StatsPage> {
             ]),
             const SizedBox(height: 16),
             Wrap(spacing: 12, runSpacing: 12, children: [
-              _Tile('Done', '$done', _days == null ? 'all time' : 'in this period'),
-              _Tile('On time', onTime == null ? '–' : '${(onTime * 100).round()}%', 'of tasks with a due date'),
-              _Tile('Typical time to finish', median == null ? '–' : _describe(median), 'from adding to ticking off'),
-              _Tile('Streak', '${s.streak} day${s.streak == 1 ? '' : 's'}', 'in a row with something done'),
-              _Tile('Open now', '${s.openCount}', s.overdueCount == 0 ? 'none overdue' : '${s.overdueCount} overdue'),
+              StatTile('Done', '$done', _days == null ? 'all time' : 'in this period'),
+              StatTile('On time', onTime == null ? '–' : '${(onTime * 100).round()}%', 'of tasks with a due date'),
+              StatTile('Typical time to finish', median == null ? '–' : _describe(median), 'from adding to ticking off'),
+              StatTile('Streak', '${s.streak} day${s.streak == 1 ? '' : 's'}', 'in a row with something done'),
+              StatTile('Open now', '${s.openCount}', s.overdueCount == 0 ? 'none overdue' : '${s.overdueCount} overdue'),
             ]),
             const SizedBox(height: 24),
             Text('Done per week', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            _Bars(
+            StatBars(
               values: [for (final (_, n) in s.donePerWeek()) n.toDouble()],
               labels: [for (final (d, _) in s.donePerWeek()) DateFormat('d MMM').format(d)],
               highlightLast: true,
@@ -69,7 +69,7 @@ class _StatsPageState extends State<StatsPage> {
             const SizedBox(height: 24),
             Text('Open tasks over the last 30 days', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            _Bars(
+            StatBars(
               values: [for (final n in s.openTrend()) n.toDouble()],
               labels: [for (var i = 29; i >= 0; i--) i % 7 == 1 ? DateFormat('d MMM').format(s.today.subtract(Duration(days: i))) : ''],
               color: scheme.tertiary,
@@ -439,14 +439,14 @@ class _StatsPageState extends State<StatsPage> {
               ),
           ]),
         ),
-      _Bars(values: [for (final b in buckets) b.added.toDouble()], labels: labels, color: scheme.secondary),
+      StatBars(values: [for (final b in buckets) b.added.toDouble()], labels: labels, color: scheme.secondary),
       _heading(context, 'Added vs done', 'Bars: added and done each $unit. Line: tasks still open at the end of it.'),
-      _PairChart(buckets: buckets, labels: labels, added: scheme.secondary, done: scheme.primary, open: scheme.error),
+      PairChart(buckets: buckets, labels: labels, added: scheme.secondary, done: scheme.primary, open: scheme.error),
       const SizedBox(height: 6),
       Wrap(spacing: 16, children: [
-        _Key(color: scheme.secondary, text: 'Added'),
-        _Key(color: scheme.primary, text: 'Done'),
-        _Key(color: scheme.error, text: 'Open', line: true),
+        ChartKey(color: scheme.secondary, text: 'Added'),
+        ChartKey(color: scheme.primary, text: 'Done'),
+        ChartKey(color: scheme.error, text: 'Open', line: true),
       ]),
     ];
   }
@@ -553,28 +553,35 @@ class _StatsPageState extends State<StatsPage> {
         ],
       );
 
-  static String _describe(Duration d) {
-    if (d.inMinutes < 60) return '${d.inMinutes} min';
-    if (d.inHours < 48) return '${d.inHours} hour${d.inHours == 1 ? '' : 's'}';
-    if (d.inDays < 14) return '${d.inDays} days';
-    return '${(d.inDays / 7).round()} weeks';
-  }
+  static String _describe(Duration d) => describeSpan(d);
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile(this.label, this.value, this.note);
+/// A rough length of time: "40 min", "5 hours", "9 days", "3 weeks".
+String describeSpan(Duration d) {
+  if (d.inMinutes < 60) return '${d.inMinutes} min';
+  if (d.inHours < 48) return '${d.inHours} hour${d.inHours == 1 ? '' : 's'}';
+  if (d.inDays < 14) return '${d.inDays} days';
+  return '${(d.inDays / 7).round()} weeks';
+}
+
+class StatTile extends StatelessWidget {
+  const StatTile(this.label, this.value, this.note, {super.key, this.width = 160, this.color});
 
   final String label, value, note;
+  final double width;
+
+  /// Colour for the value, such as red for overdue; null = the usual text colour.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: 160,
+        width: width,
         child: Card(
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(label, style: Theme.of(context).textTheme.labelLarge),
-              Text(value, style: Theme.of(context).textTheme.headlineSmall),
+              Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: color)),
               Text(note, style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
             ]),
           ),
@@ -583,8 +590,8 @@ class _Tile extends StatelessWidget {
 }
 
 /// A simple bar chart drawn with plain boxes (no chart library needed).
-class _Bars extends StatelessWidget {
-  const _Bars({required this.values, required this.labels, required this.color, this.highlightLast = false});
+class StatBars extends StatelessWidget {
+  const StatBars({super.key, required this.values, required this.labels, required this.color, this.highlightLast = false});
 
   final List<double> values;
   final List<String> labels;
@@ -603,7 +610,7 @@ class _Bars extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 1.5),
               child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
                 if (max > 0 && (values.length <= 14 || v == max))
-                  Text('${v.round()}', style: const TextStyle(fontSize: 10)),
+                  SizedBox(height: 14, child: FittedBox(child: Text('${v.round()}', style: const TextStyle(fontSize: 10)))),
                 Tooltip(
                   message: '${labels[i].isEmpty ? '' : '${labels[i]}: '}${v.round()}',
                   child: Container(
@@ -628,8 +635,8 @@ class _Bars extends StatelessWidget {
   }
 }
 
-class _Key extends StatelessWidget {
-  const _Key({required this.color, required this.text, this.line = false});
+class ChartKey extends StatelessWidget {
+  const ChartKey({super.key, required this.color, required this.text, this.line = false});
 
   final Color color;
   final String text;
@@ -644,8 +651,8 @@ class _Key extends StatelessWidget {
 }
 
 /// Paired bars (added, done) per day/week/month with a line for how many were open.
-class _PairChart extends StatelessWidget {
-  const _PairChart({required this.buckets, required this.labels, required this.added, required this.done, required this.open});
+class PairChart extends StatelessWidget {
+  const PairChart({super.key, required this.buckets, required this.labels, required this.added, required this.done, required this.open});
 
   final List<Bucket> buckets;
   final List<String> labels;
