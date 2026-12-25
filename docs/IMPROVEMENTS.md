@@ -2057,3 +2057,27 @@ On the Windows app the panel's Statistics view was two short lists in a lot of e
 - Chart widgets in stats_page.dart made public (StatBars, PairChart, ChartKey, StatTile, describeSpan).
 - Tests: test/panel_test.dart.
 
+### 123: key tasks on Window Dock, one copy only on Windows (version 1.14.5)
+
+The owner uses Window Dock, a separate Windows program that keeps windows at the side of the
+screen, and wanted it to show a short list of key tasks with links back into Task Blocks.
+
+- `lib/window_dock.dart`: `dockTasks` picks the list (late, longest overdue first; due today by
+  time; starred by due date then own order; filled to 5 from `rankPicks`; never habits, snoozed,
+  locked, waiting, Blocked column or hidden by the focus mode unless it breaks through), or a smart
+  list. `WindowDock` writes `%LOCALAPPDATA%\WindowDock\feeds\taskblocks.json` (temp file, then
+  rename) under a second after a change, at a snooze's end and once a minute, only when the dock's
+  folder exists; switching it off deletes the file. The file's form is in docs/WINDOW_DOCK.md.
+- `taskblocks://done?id=…` is new: `AppStore.tickFromOutside` ticks as the app does, without
+  asking how long it took. `open` and a bare start bring the window to the front.
+- `windows/runner/single_instance.cpp`: a named mutex (a different name in debug builds) keeps one
+  copy; a second start sends its arguments to the first window with `WM_COPYDATA`, calls
+  `AllowSetForegroundWindow` and ends. The first passes them to Dart on the
+  `app.taskblocks/windows` channel (kept until Dart says it is ready). A `done` start with nothing
+  running opens minimised.
+- Every 5 minutes while the switch is on, `AppStore.pollDropbox` asks Dropbox only for tasks.json's
+  `rev` and syncs when it differs from the last one read or written (`DropboxClient.lastRev`).
+- Settings, Window Dock (Windows only): the switch (on), Key tasks or a smart list, 3 to 10 (7).
+  Device-only: `dockOn`, `dockList`, `dockMax` in device_settings.json.
+- Tests: test/window_dock_test.dart.
+

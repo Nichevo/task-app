@@ -102,18 +102,32 @@ class DropboxClient {
 
   Future<String?> downloadPath(String path) => _download(path);
 
+  /// Item 123: the revision of tasks.json last read or written by [downloadWithRev] and
+  /// [uploadIfUnchanged]; null before the first sync or when the file wasn't there.
+  String? lastRev;
+
+  /// Item 123: just the revision of [path] (no download), or null when it doesn't exist.
+  Future<String?> rev(String path) async {
+    final m = await _rpc('/2/files/get_metadata', {'path': path}, notFoundOk: true);
+    return m?['rev'] as String?;
+  }
+
   /// M6/M7: a file with its revision, or null when it doesn't exist.
   Future<(String, String)?> downloadWithRev(String path) async {
     final res = await http.post(Uri.https('content.dropboxapi.com', '/2/files/download'), headers: {
       'Authorization': 'Bearer ${await _token()}',
       'Dropbox-API-Arg': jsonEncode({'path': path}),
     });
-    if (res.statusCode == 409 && res.body.contains('not_found')) return null;
+    if (res.statusCode == 409 && res.body.contains('not_found')) {
+      if (path == filePath) lastRev = null;
+      return null;
+    }
     _checkOk(res);
     var rev = '';
     try {
       rev = (jsonDecode(res.headers['dropbox-api-result'] ?? '{}') as Map)['rev'] as String? ?? '';
     } catch (_) {}
+    if (path == filePath) lastRev = rev;
     return (utf8.decode(res.bodyBytes), rev);
   }
 
@@ -135,6 +149,13 @@ class DropboxClient {
         body: utf8.encode(contents));
     if (res.statusCode == 409 && res.body.contains('conflict')) return false;
     _checkOk(res);
+    if (path == filePath) {
+      try {
+        lastRev = (jsonDecode(res.body) as Map)['rev'] as String?;
+      } catch (_) {
+        lastRev = null;
+      }
+    }
     return true;
   }
 
