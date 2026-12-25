@@ -49,6 +49,10 @@ bool FlutterWindow::OnCreate() {
       });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
+    // Item 123: the first frame can come after the window was already shown:
+    // minimised by Window Dock or the user, or brought to the front by a second
+    // start. Leave it as it is then.
+    if (::IsWindowVisible(GetHandle())) return;
     if (start_minimised_) {
       ::ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
     } else {
