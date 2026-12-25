@@ -21,6 +21,10 @@ constexpr ULONG_PTR kHandOverId = 0x54424C4B;  // "TBLK"
 // Marks |window| as the running copy's window.
 void MarkAsRunningCopy(HWND window);
 
+// Takes the mark off again, once |window| is closing: a second start then waits
+// for this copy to end and starts as usual, instead of handing over to it.
+void UnmarkRunningCopy(HWND window);
+
 // Finds the running copy's window (waiting a few seconds if it is still
 // starting), lets it come to the front, and sends it |args|, one per line.
 // Returns false when that copy ended meanwhile (it was just being closed): this

@@ -2072,7 +2072,8 @@ screen, and wanted it to show a short list of key tasks with links back into Tas
   asking how long it took. `open` and a bare start bring the window to the front.
 - `windows/runner/single_instance.cpp`: a named mutex (a different name in debug builds) keeps one
   copy; a second start sends its arguments to the first window with `WM_COPYDATA`, calls
-  `AllowSetForegroundWindow` and ends. The first passes them to Dart on the
+  `AllowSetForegroundWindow` and ends. When the first is just closing, the second waits for it and
+  starts as usual. The first passes them to Dart on the
   `app.taskblocks/windows` channel (kept until Dart says it is ready). A `done` start with nothing
   running opens minimised.
 - Every 5 minutes while the switch is on, `AppStore.pollDropbox` asks Dropbox only for tasks.json's

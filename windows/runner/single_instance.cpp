@@ -18,26 +18,10 @@ void MarkAsRunningCopy(HWND window) {
   }
 }
 
+void UnmarkRunningCopy(HWND window) { ::RemovePropW(window, kInstanceName); }
+
 bool HandOverToRunningCopy(HANDLE instance_mutex,
                            const std::vector<std::string>& args) {
-  HWND target = nullptr;
-  // The running copy may have only just started and not made its window yet, or
-  // be closing, in which case Windows passes the mutex on to this one.
-  for (int i = 0; i < 100 && target == nullptr; i++) {
-    ::EnumWindows(FindRunningCopy, reinterpret_cast<LPARAM>(&target));
-    if (target != nullptr) break;
-    const DWORD wait = ::WaitForSingleObject(instance_mutex, 100);
-    if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) return false;
-  }
-  // Still nothing: never start a second copy beside one that is running.
-  if (target == nullptr) return true;
-
-  // This start came from the user, so it may pass on the right to come to the
-  // front.
-  DWORD process = 0;
-  ::GetWindowThreadProcessId(target, &process);
-  if (process != 0) ::AllowSetForegroundWindow(process);
-
   std::string payload;
   for (size_t i = 0; i < args.size(); i++) {
     if (i > 0) payload += '\n';
@@ -47,10 +31,31 @@ bool HandOverToRunningCopy(HANDLE instance_mutex,
   data.dwData = kHandOverId;
   data.cbData = static_cast<DWORD>(payload.size());
   data.lpData = payload.data();
-  DWORD_PTR result = 0;
-  ::SendMessageTimeoutW(target, WM_COPYDATA, 0,
-                        reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
-                        5000, &result);
+
+  // The running copy may have only just started and not made its window yet, or
+  // be closing, in which case Windows passes the mutex on to this one.
+  for (int i = 0; i < 100; i++) {
+    HWND target = nullptr;
+    ::EnumWindows(FindRunningCopy, reinterpret_cast<LPARAM>(&target));
+    if (target != nullptr) {
+      // This start came from the user, so it may pass on the right to come to
+      // the front.
+      DWORD process = 0;
+      ::GetWindowThreadProcessId(target, &process);
+      if (process != 0) ::AllowSetForegroundWindow(process);
+      DWORD_PTR taken = 0;
+      if (::SendMessageTimeoutW(target, WM_COPYDATA, 0,
+                                reinterpret_cast<LPARAM>(&data),
+                                SMTO_ABORTIFHUNG, 5000, &taken) != 0 &&
+          taken != 0) {
+        return true;
+      }
+      // It didn't take it: it is closing. Wait for it to end.
+    }
+    const DWORD wait = ::WaitForSingleObject(instance_mutex, 100);
+    if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) return false;
+  }
+  // Never start a second copy beside one that is still running.
   return true;
 }
 

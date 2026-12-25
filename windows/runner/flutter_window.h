@@ -46,6 +46,9 @@ class FlutterWindow : public Win32Window {
 
   bool start_minimised_ = false;
 
+  // The window is closing, so a second start has to start as usual.
+  bool closing_ = false;
+
   // Handles a second start's arguments (WM_COPYDATA).
   void TakeHandOver(HWND hwnd, const std::vector<std::string>& args);
   void SendLink(const std::string& link);

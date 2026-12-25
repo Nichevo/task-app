@@ -104,10 +104,18 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Item 123: started again just after closing it, the app must open again
+  // rather than hand over to the copy that is on its way out.
+  if (message == WM_CLOSE || message == WM_DESTROY) {
+    closing_ = true;
+    UnmarkRunningCopy(hwnd);
+  }
+
   // Item 123: a second start of the app handing over what it was given.
   if (message == WM_COPYDATA) {
     auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
     if (data != nullptr && data->dwData == kHandOverId) {
+      if (closing_) return FALSE;
       TakeHandOver(hwnd, ReadHandOver(data));
       return TRUE;
     }

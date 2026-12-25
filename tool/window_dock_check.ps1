@@ -30,7 +30,7 @@ function Wait-For([string]$What, [scriptblock]$Test, [int]$Seconds = 30) {
     if ($ok) { Write-Host "ok    $What"; return }
     Start-Sleep -Milliseconds 200
   }
-  throw "FAILED: $What"
+  throw "FAILED: $What (copies running: $(Copies), window: $(Window), first window: $w)"
 }
 function Window { [W.U]::FindWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'Task Blocks') }
 function Copies { @(Get-Process task_blocks -ErrorAction SilentlyContinue).Count }
