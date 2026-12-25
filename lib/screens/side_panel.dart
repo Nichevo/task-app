@@ -63,7 +63,7 @@ class SidePanel extends StatelessWidget {
           PanelView.calendar => CalendarPage(store: store, mode: 'month'),
           PanelView.dayPlan => DayPlanPage(store: store, embedded: true),
           PanelView.events => EventsPage(store: store),
-          PanelView.stats => PanelStats(store: store),
+          PanelView.stats => PanelStats(store: store, onOpen: onOpen),
           PanelView.achievements => AchievementsView(store: store, onOpen: onOpen),
           PanelView.archive => ArchivePage(store: store, embedded: true, onOpen: onOpen),
         },
@@ -245,10 +245,16 @@ class _MiniBoardState extends State<MiniBoard> {
 }
 
 /// Item 59: the statistics picked in Settings, stacked to fit the panel.
+/// Item 122: a fuller dashboard: headline tiles across the top, then charts and lists, in two
+/// columns when the panel is wide (a computer screen), one column when it is narrow.
 class PanelStats extends StatelessWidget {
-  const PanelStats({super.key, required this.store});
+  const PanelStats({super.key, required this.store, this.onOpen});
 
   final AppStore store;
+  final void Function(Task t)? onOpen;
+
+  /// Panel width from which the cards sit in two columns.
+  static const twoColumnsFrom = 700.0;
 
   @override
   Widget build(BuildContext context) {
@@ -256,16 +262,23 @@ class PanelStats extends StatelessWidget {
     final now = DateTime.now();
     final stats = Stats(data, now);
     final week = Stats.weekOf(now);
-    final hint = Theme.of(context).hintColor;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hint = theme.hintColor;
+    final small = TextStyle(fontSize: 12, color: hint);
     final picked = store.panelStats;
-    Widget card(String title, List<Widget> rows) => Card(
-          margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+    final month = stats.today.subtract(const Duration(days: 30));
+
+    Widget card(String title, List<Widget> body, {String? note}) => Card(
+          key: ValueKey('panel-stat-$title'),
+          margin: const EdgeInsets.fromLTRB(6, 6, 6, 6),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
-              ...rows,
+              Text(title, style: theme.textTheme.titleSmall),
+              if (note != null) Text(note, style: small),
+              const SizedBox(height: 8),
+              ...body,
             ]),
           ),
         );
@@ -273,51 +286,279 @@ class PanelStats extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [Expanded(child: Text(a)), Text(b, style: const TextStyle(fontWeight: FontWeight.w600))]),
         );
-    final weekStart = now.subtract(const Duration(days: 6));
-    final from = DateTime(weekStart.year, weekStart.month, weekStart.day);
-    return ListView(padding: const EdgeInsets.only(bottom: 16), children: [
-      if (picked.contains(PanelStat.week))
-        card('This week', [
-          row('Done today', '${stats.doneToday}'),
-          row('Done this week', '${stats.doneThisWeek}'),
-          row('Streak', '${stats.streak} day${stats.streak == 1 ? '' : 's'}'),
-          row('Open', '${stats.openCount}'),
-          row('Overdue', '${stats.overdueCount}'),
+    String plural(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
+
+    final cards = <Widget>[];
+
+    if (picked.contains(PanelStat.addedDone)) {
+      final from = stats.today.subtract(const Duration(days: 13));
+      final buckets = stats.addedVsDone(from);
+      final added = buckets.fold(0, (a, b) => a + b.added);
+      final done = buckets.fold(0, (a, b) => a + b.done);
+      final labels = [
+        for (final (i, b) in buckets.indexed) i.isEven ? DateFormat('d MMM').format(b.start) : '',
+      ];
+      cards.add(card('Added vs done, last 14 days', [
+        PairChart(buckets: buckets, labels: labels, added: scheme.secondary, done: scheme.primary, open: scheme.error),
+        const SizedBox(height: 6),
+        Wrap(spacing: 14, runSpacing: 4, children: [
+          ChartKey(color: scheme.secondary, text: 'Added $added'),
+          ChartKey(color: scheme.primary, text: 'Done $done'),
+          ChartKey(color: scheme.error, text: 'Open', line: true),
         ]),
-      if (picked.contains(PanelStat.addedDone))
-        card('Last 7 days', [
-          row('Added', '${stats.added.where((a) => !a.createdAt.isBefore(from)).length}'),
-          row('Done', '${stats.doneSince(from).length}'),
-        ]),
-      if (picked.contains(PanelStat.category))
-        card('By category this week', [
-          for (final (name, done, open) in stats.byCategory(week))
-            if (done + open > 0) row(name, '$done done · $open open'),
-        ]),
-      if (picked.contains(PanelStat.source))
-        card('By source this week', [
-          for (final r in stats.bySource(week))
-            if (r.added + r.done > 0) row(TaskSource.label(r.source), '${r.added} added · ${r.done} done'),
-        ]),
-      if (picked.contains(PanelStat.board))
-        if (stats.kanban(null) case final k?)
-          card('Typical time in each stage', [
-            for (final st in k.stages)
-              if (st.median != null) row(st.stage.name, describeSpell(Duration(minutes: st.median!))),
+        const SizedBox(height: 4),
+        Text(
+          done == added
+              ? 'Keeping level: as many done as added.'
+              : done > added
+                  ? 'Getting ahead: ${done - added} more done than added.'
+                  : 'Falling behind: ${added - done} more added than done.',
+          style: small,
+        ),
+      ]));
+    }
+
+    if (picked.contains(PanelStat.donePerWeek)) {
+      final weeks = stats.donePerWeek();
+      final counts = [for (final (_, n) in weeks) n];
+      final earlier = counts.take(counts.length - 1).toList();
+      final avg = earlier.isEmpty ? 0.0 : earlier.reduce((a, b) => a + b) / earlier.length;
+      final best = counts.fold(0, (a, b) => a > b ? a : b);
+      cards.add(card('Done per week', note: 'Last 12 weeks, this week on the right', [
+        StatBars(
+          values: [for (final n in counts) n.toDouble()],
+          labels: [for (final (i, (d, _)) in weeks.indexed) i.isEven ? DateFormat('d MMM').format(d) : ''],
+          highlightLast: true,
+          color: scheme.primary,
+        ),
+        Text('Average ${avg.toStringAsFixed(avg < 10 ? 1 : 0)} a week · best week $best', style: small),
+      ]));
+    }
+
+    if (picked.contains(PanelStat.openTrend)) {
+      final trend = stats.openTrend();
+      final change = trend.last - trend.first;
+      cards.add(card('Open tasks', note: 'At the end of each of the last 30 days', [
+        StatBars(
+          values: [for (final n in trend) n.toDouble()],
+          labels: [
+            for (var i = 29; i >= 0; i--) i % 7 == 1 ? DateFormat('d MMM').format(stats.today.subtract(Duration(days: i))) : '',
+          ],
+          highlightLast: true,
+          color: scheme.tertiary,
+        ),
+        Text(
+          change == 0
+              ? 'The same as 30 days ago.'
+              : '${change.abs()} ${change > 0 ? 'more' : 'fewer'} than 30 days ago.',
+          style: small,
+        ),
+      ]));
+    }
+
+    if (picked.contains(PanelStat.category)) {
+      final rows = [for (final r in stats.byCategory(week)) if (r.$2 + r.$3 > 0) r];
+      final most = rows.fold(1, (a, r) => a > r.$2 + r.$3 ? a : r.$2 + r.$3);
+      cards.add(card('By category this week', [
+        if (rows.isEmpty) Text('Nothing open or done yet.', style: small),
+        for (final (name, done, open) in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text(name, overflow: TextOverflow.ellipsis)),
+                Text('$done done · $open open', style: const TextStyle(fontWeight: FontWeight.w600)),
+              ]),
+              const SizedBox(height: 3),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 8,
+                  child: Row(children: [
+                    if (done > 0) Expanded(flex: done, child: Container(color: scheme.primary)),
+                    if (open > 0) Expanded(flex: open, child: Container(color: scheme.primary.withValues(alpha: 0.25))),
+                    if (most - done - open > 0)
+                      Expanded(flex: most - done - open, child: Container(color: scheme.surfaceContainerHighest)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        if (rows.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(spacing: 14, children: [
+            ChartKey(color: scheme.primary, text: 'Done this week'),
+            ChartKey(color: scheme.primary.withValues(alpha: 0.25), text: 'Open'),
           ]),
-      if (picked.isEmpty)
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('Pick what shows here in Settings, Right-hand panel.', style: TextStyle(color: hint)),
+        ],
+      ]));
+    }
+
+    if (picked.contains(PanelStat.dueSoon)) {
+      final days = [for (var i = 0; i < 7; i++) stats.today.add(Duration(days: i))];
+      final dated = [for (final t in data.active) if (t.dueAt != null) t];
+      int dueOn(DateTime d) => dated.where((t) => Stats.dayOf(t.dueAt!) == d && !t.dueAt!.isBefore(now)).length;
+      final counts = [for (final d in days) dueOn(d)];
+      final total = counts.fold(0, (a, b) => a + b);
+      cards.add(card('Due in the next 7 days', [
+        StatBars(
+          values: [for (final n in counts) n.toDouble()],
+          labels: [for (final (i, d) in days.indexed) i == 0 ? 'Today' : DateFormat('EEE').format(d)],
+          color: scheme.secondary,
         ),
-      const SizedBox(height: 8),
-      Center(
-        child: OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatsPage(store: store))),
-          icon: const Icon(Icons.bar_chart, size: 18),
-          label: const Text('All statistics'),
+        Text(
+          '${plural(total, 'task')} due'
+          '${stats.overdueCount == 0 ? ', none overdue' : ', plus ${stats.overdueCount} overdue'}.',
+          style: small,
         ),
+      ]));
+    }
+
+    if (picked.contains(PanelStat.timing)) {
+      final t = stats.timing(month);
+      final max = t.buckets.fold(0, (a, b) => a > b ? a : b);
+      String pct(int n) => '${(n * 100 / t.total).round()}%';
+      cards.add(card('Early or late', note: 'Tasks with a due date ticked off in the last 30 days', [
+        if (t.total == 0) Text('Nothing with a due date ticked off yet.', style: small),
+        if (t.total > 0) ...[
+          for (final (i, n) in t.buckets.indexed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(children: [
+                SizedBox(width: 120, child: Text(Timing.labels[i], style: const TextStyle(fontSize: 12))),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: max == 0 ? 0 : (n / max).clamp(0.02, 1.0),
+                      child: Container(
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: (i < 2 ? scheme.primary : i == 2 ? scheme.secondary : scheme.error).withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: 30, child: Text('$n', textAlign: TextAlign.right)),
+              ]),
+            ),
+          const SizedBox(height: 4),
+          Text('${pct(t.early)} early · ${pct(t.sameDay)} on the day · ${pct(t.late)} late', style: small),
+        ],
+      ]));
+    }
+
+    if (picked.contains(PanelStat.oldest)) {
+      final open = data.tasksNotHabits.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      cards.add(card('Oldest open tasks', note: 'Waiting longest since they were added', [
+        if (open.isEmpty) Text('Nothing open.', style: small),
+        for (final t in open.take(5))
+          InkWell(
+            onTap: onOpen == null ? null : () => onOpen!(t),
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Expanded(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 8),
+                Text(describeSpan(now.difference(t.createdAt)), style: const TextStyle(fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ),
+      ]));
+    }
+
+    if (picked.contains(PanelStat.source)) {
+      cards.add(card('By source this week', [
+        for (final r in stats.bySource(week))
+          if (r.added + r.done > 0) row(TaskSource.label(r.source), '${r.added} added · ${r.done} done'),
+      ]));
+    }
+
+    if (picked.contains(PanelStat.board)) {
+      if (stats.kanban(null) case final k?) {
+        cards.add(card('Typical time in each stage', [
+          for (final st in k.stages)
+            if (st.median != null) row(st.stage.name, describeSpell(Duration(minutes: st.median!))),
+        ]));
+      }
+    }
+
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= twoColumnsFrom;
+      final List<Widget> body;
+      if (wide && cards.length > 1) {
+        final left = [for (final (i, c) in cards.indexed) if (i.isEven) c];
+        final right = [for (final (i, c) in cards.indexed) if (i.isOdd) c];
+        body = [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Column(children: left)),
+            Expanded(child: Column(children: right)),
+          ]),
+        ];
+      } else {
+        body = cards;
+      }
+      return ListView(padding: const EdgeInsets.fromLTRB(6, 6, 6, 16), children: [
+        if (picked.contains(PanelStat.week)) _headline(context, stats, box.maxWidth - 12),
+        ...body,
+        if (picked.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Pick what shows here in Settings, Right-hand panel.', style: TextStyle(color: hint)),
+          ),
+        const SizedBox(height: 8),
+        Center(
+          child: OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatsPage(store: store))),
+            icon: const Icon(Icons.bar_chart, size: 18),
+            label: const Text('All statistics'),
+          ),
+        ),
+      ]);
+    });
+  }
+
+  /// The headline numbers as tiles, sized to fill the row (3 to 6 to a row).
+  Widget _headline(BuildContext context, Stats stats, double width) {
+    final now = stats.now;
+    final week = Stats.weekOf(now);
+    final lastWeek = week.subtract(const Duration(days: 7));
+    // Last week up to the same point in the week, so the comparison is fair mid-week.
+    final lastWeekSoFar = stats
+        .doneSince(lastWeek)
+        .where((r) => r.at.isBefore(now.subtract(const Duration(days: 7))))
+        .length;
+    final diff = stats.doneThisWeek - lastWeekSoFar;
+    final onTime = stats.onTimeShare(stats.today.subtract(const Duration(days: 30)));
+    final error = Theme.of(context).colorScheme.error;
+    final tiles = [
+      ('Done today', '${stats.doneToday}', 'ticked off so far', null),
+      (
+        'This week',
+        '${stats.doneThisWeek} done',
+        diff == 0 ? 'same as last week' : '${diff.abs()} ${diff > 0 ? 'more' : 'fewer'} than last week',
+        null,
       ),
+      ('Streak', '${stats.streak} day${stats.streak == 1 ? '' : 's'}', 'in a row with something done', null),
+      ('Open', '${stats.openCount}', 'tasks not yet done', null),
+      ('Overdue', '${stats.overdueCount}', stats.overdueCount == 0 ? 'nothing late' : 'past their due time',
+          stats.overdueCount > 0 ? error : null),
+      ('On time', onTime == null ? '–' : '${(onTime * 100).round()}%', 'of dated tasks, last 30 days', null),
+    ];
+    // 6, 3 or 2 to a row so no tile is left on its own, all tiles in a row the same height.
+    final perRow = width >= 6 * 125 ? 6 : width >= 3 * 115 ? 3 : 2;
+    final tileWidth = width / perRow;
+    return Column(children: [
+      for (var i = 0; i < tiles.length; i += perRow)
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (label, value, note, colour) in tiles.skip(i).take(perRow))
+              StatTile(label, value, note, width: tileWidth, color: colour),
+          ]),
+        ),
     ]);
   }
 }

@@ -9,6 +9,11 @@ class Release {
 }
 
 const releases = [
+  Release('1.14.4', 'December 2026', [
+    'The Statistics view in the right-hand panel is fuller on a wide screen: headline tiles across the top (done today, this week against last week, streak, open, overdue in red, on time), then cards in two columns.',
+    'New cards: added vs done over the last 14 days, done per week over 12 weeks, open tasks over 30 days, due in the next 7 days, early or late, and the oldest open tasks (tap one to open it). By category now has bars for done and open.',
+    'Pick the cards in Settings, Right-hand panel. The new ones are turned on once after the update.',
+  ]),
   Release('1.14.3', 'December 2026', [
     'Export for analysis: a new choice in the ⋮ menu saves one CSV file with a row per task, ready for pandas, R or Excel. It has the estimate and the real time (and how far off it was), focus minutes, sessions and modes, every date, steps, Day plan blocks, minutes per board stage and whether it was on time.',
     'Finished tasks that were cleaned out of the archive are in it too, with what the statistics kept. You can leave task names out; notes, places, people and emails are never in it.',
