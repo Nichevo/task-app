@@ -17,7 +17,13 @@ void main() {
     final t = s.addTask('Order worktops');
     s.startFocus(t);
     final f = focusNow!;
-    final start = f.end!.subtract(const Duration(minutes: 25));
+    // As if started at noon: a round over midnight is split between the two days, so with the
+    // real time this failed when run in the last 25 minutes of a day.
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day, 12);
+    f
+      ..runFrom = start
+      ..end = start.add(const Duration(minutes: 25));
     expect(f.round, 1);
     expect(f.phase, FocusPhase.focus);
     // The round ends: 25 minutes on the task today, worked on today, a short break.
