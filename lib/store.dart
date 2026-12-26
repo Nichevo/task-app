@@ -239,6 +239,7 @@ class AppStore extends ChangeNotifier {
       deviceBackupChecked = s['deviceBackupChecked'] as bool? ?? false;
       emailCheckMinutes = (s['emailCheckMinutes'] as num?)?.toInt() ?? 0;
       _readPanel(s);
+      deskView = s['deskView'] as String?;
       googleClientId = s['googleClientId'] as String? ?? '';
       googleClientSecret = s['googleClientSecret'] as String? ?? '';
       claudeKey = s[Secrets.claudeKey] as String? ?? '';
@@ -468,6 +469,7 @@ class AppStore extends ChangeNotifier {
       if (deviceBackupChecked) 'deviceBackupChecked': true,
       if (emailCheckMinutes > 0) 'emailCheckMinutes': emailCheckMinutes,
       ..._panelJson(),
+      if (deskView != null) 'deskView': deskView,
       if (googleClientId.isNotEmpty) 'googleClientId': googleClientId,
       if (withSecrets && googleClientSecret.isNotEmpty) 'googleClientSecret': googleClientSecret,
       if (withSecrets && google?.refreshToken != null) 'googleRefreshToken': google!.refreshToken,
@@ -624,7 +626,45 @@ class AppStore extends ChangeNotifier {
   }
   static const panelMaxFraction = 0.7;
 
+  // --- Computer layout (item 124), all device-only ---
+
+  /// The sidebar is hidden (Ctrl B).
+  bool sidebarHidden = false;
+
+  void setSidebarHidden(bool v) {
+    if (sidebarHidden == v) return;
+    sidebarHidden = v;
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
+  /// With three columns: how much of the width the list and the side panel take, set by dragging
+  /// the lines between them (null = the usual widths). The open task gets the rest.
+  double? deskListShare;
+  double? deskPanelShare;
+
+  static const deskListUsual = 0.36, deskPanelUsual = 0.3;
+
+  void setDeskShares({required double? list, required double? panel}) {
+    deskListShare = list;
+    deskPanelShare = panel;
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
+  /// The view that was open last (a [DeskView] name), opened again when the app starts.
+  String? deskView;
+
+  void setDeskView(String name) {
+    if (deskView == name) return;
+    deskView = name;
+    unawaited(saveDeviceSettings());
+  }
+
   Map<String, dynamic> _panelJson() => {
+        if (sidebarHidden) 'sidebarHidden': true,
+        if (deskListShare != null) 'deskListShare': deskListShare,
+        if (deskPanelShare != null) 'deskPanelShare': deskPanelShare,
         if (panelStart != PanelView.agenda) 'panelStart': panelStart.name,
         if (panelRemember) 'panelRemember': true,
         if (panelRemember) 'panelLast': panelView.name,
@@ -656,6 +696,10 @@ class AppStore extends ChangeNotifier {
     final f = s['panelFraction'];
     if (f is num) panelFraction = f.toDouble().clamp(panelMinFraction, panelMaxFraction);
     panelClosed = s['panelClosed'] == true;
+    double? share(String key) => switch (s[key]) { final num n => n.toDouble().clamp(0.1, 0.8), _ => null };
+    sidebarHidden = s['sidebarHidden'] == true;
+    deskListShare = share('deskListShare');
+    deskPanelShare = share('deskPanelShare');
     panelView = (panelRemember ? byName(PanelView.values, s['panelLast']) : null) ?? panelStart;
     if (panelHidden.contains(panelView)) panelView = shownPanelViews.first;
   }

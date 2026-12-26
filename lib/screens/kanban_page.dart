@@ -11,6 +11,7 @@ import '../store.dart';
 import '../task_list.dart';
 import '../widgets/card_shading.dart';
 import '../widgets/task_colors.dart';
+import '../widgets/task_menu.dart';
 import 'settings_page.dart' show askText;
 import 'task_page.dart';
 import '../smart_lists.dart' show passesSmartList;
@@ -57,8 +58,9 @@ Future<void> moveStepWithRule(BuildContext context, AppStore store, Task t, Task
     ));
 }
 
-/// Moves [t] to [to] and applies the "tick it off too" rule for the last stage.
-Future<void> moveWithRule(BuildContext context, AppStore store, Task t, KanbanStage to, String how,
+/// Moves [t] to [to] and applies the "tick it off too" rule for the last stage. Gives back how to
+/// undo it (item 124), or null when nothing changed.
+Future<VoidCallback?> moveWithRule(BuildContext context, AppStore store, Task t, KanbanStage to, String how,
     {String? note}) async {
   final messenger = ScaffoldMessenger.of(context);
   // Steps on the board still open while the task goes to the last stage: ask what to do.
@@ -77,10 +79,20 @@ Future<void> moveWithRule(BuildContext context, AppStore store, Task t, KanbanSt
         ],
       ),
     );
-    if (choice == null || !context.mounted) return;
+    if (choice == null || !context.mounted) return null;
     tickSteps = choice == 'tick';
   }
-  if (!store.moveToStage(t, to, how: how, note: note)) return;
+  final wasOn = t.kanban, wasStage = store.data.stage(t.stageId);
+  void moveBack() {
+    final live = store.data.task(t.id) ?? t;
+    if (!wasOn || wasStage == null) {
+      store.setOnBoard(live, false);
+    } else {
+      store.moveToStage(live, wasStage, how: MoveHow.menu);
+    }
+  }
+
+  if (!store.moveToStage(t, to, how: how, note: note)) return t.stageId == to.id ? moveBack : null;
   if (tickSteps) store.tickAllSteps(t);
   var tick = store.data.kanbanDone == KanbanDone.always;
   if (store.data.kanbanDone == KanbanDone.ask) {
@@ -98,15 +110,17 @@ Future<void> moveWithRule(BuildContext context, AppStore store, Task t, KanbanSt
         ) ??
         false;
   }
-  if (!tick || t.closedAt != null) return;
+  if (!tick || t.closedAt != null) return moveBack;
   final index = store.data.active.indexOf(t);
   final spawned = store.complete(t);
+  void undo() => store.uncomplete(t, index, spawned);
   messenger
     ..clearSnackBars()
     ..showSnackBar(SnackBar(
       content: Text('Archived "${t.title}"'),
-      action: SnackBarAction(label: 'Undo', onPressed: () => store.uncomplete(t, index, spawned)),
+      action: SnackBarAction(label: 'Undo', onPressed: undo),
     ));
+  return undo;
 }
 
 /// "Move to…": pick any stage, with an optional short note.
@@ -807,7 +821,7 @@ class _KanbanPageState extends State<KanbanPage> {
               onTap: () => setState(() => _flipped.contains(t.id) ? _flipped.remove(t.id) : _flipped.add(t.id)),
             ),
     );
-    return _movable(card, BoardDrag(t), t.id, back: back, next: next, wide: wide);
+    return _movable(TaskMenuArea(task: t, child: card), BoardDrag(t), t.id, back: back, next: next, wide: wide);
   }
 
   Widget _stepCard(Task t, TaskStep st, KanbanStage column, DateTime now, {required bool wide, bool under = false}) {

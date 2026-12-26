@@ -6,7 +6,9 @@ import 'package:intl/intl.dart';
 import '../models.dart';
 import '../native.dart';
 import '../stats.dart';
+import '../desktop.dart';
 import '../store.dart';
+import '../widgets/task_menu.dart';
 import '../task_list.dart' show sortTasks;
 import 'archive_page.dart';
 import 'calendar_page.dart';
@@ -21,10 +23,14 @@ import 'stats_page.dart';
 /// when no task is open. A row of chips picks the view; the choice is remembered on this device
 /// and opening a task comes back to it.
 class SidePanel extends StatelessWidget {
-  const SidePanel({super.key, required this.store, required this.onOpen});
+  const SidePanel({super.key, required this.store, required this.onOpen, this.onHide});
 
   final AppStore store;
   final void Function(Task t) onOpen;
+
+  /// Item 124, on a computer: hides the panel. The views are then a menu rather than a row of
+  /// chips, as a mouse can't swipe the row.
+  final VoidCallback? onHide;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +42,9 @@ class SidePanel extends StatelessWidget {
         child: SafeArea(
           bottom: false,
           left: false,
-          child: SingleChildScrollView(
+          child: onHide != null
+              ? _menuBar(context, views, view)
+              : SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
             child: Row(children: [
@@ -70,6 +78,41 @@ class SidePanel extends StatelessWidget {
       ),
     ]));
   }
+
+  Widget _menuBar(BuildContext context, List<PanelView> views, PanelView view) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+        child: Row(children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PopupMenuButton<PanelView>(
+                tooltip: 'Change what the side panel shows',
+                initialValue: view,
+                onSelected: store.showPanel,
+                itemBuilder: (_) => [for (final v in views) PopupMenuItem(value: v, height: 36, child: Text(v.label))],
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(view.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                    ),
+                    const Icon(Icons.arrow_drop_down),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Hide the side panel',
+            visualDensity: VisualDensity.compact,
+            iconSize: 20,
+            icon: const Icon(Icons.keyboard_double_arrow_right),
+            onPressed: onHide,
+          ),
+        ]),
+      );
 }
 
 /// One line in the agenda: a task, or a step with its own date.
@@ -139,21 +182,24 @@ class AgendaView extends StatelessWidget {
               style: Theme.of(context).textTheme.titleSmall?.copyWith(color: name == 'Overdue' ? Colors.red : null)),
         ),
         for (final i in items)
-          ListTile(
-            dense: true,
-            leading: Checkbox(
-              value: false,
-              onChanged: (_) => i.step == null ? store.complete(i.task) : store.toggleStep(i.task, i.step!),
+          TaskMenuArea(
+            task: i.task,
+            child: ListTile(
+              dense: true,
+              leading: Checkbox(
+                value: false,
+                onChanged: (_) => i.step == null ? store.complete(i.task) : store.toggleStep(i.task, i.step!),
+              ),
+              title: Text(i.step?.title ?? i.task.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text([
+                if (name == 'Overdue') DateFormat('EEE d MMM').format(i.when),
+                time.format(i.when),
+                if (i.step != null) 'Step of ${i.task.title}',
+                if (i.step == null) ?data.category(i.task.categoryId)?.name,
+              ].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: i.task.starred ? const Icon(Icons.star, size: 18, color: Colors.amber) : null,
+              onTap: () => onOpen(i.task),
             ),
-            title: Text(i.step?.title ?? i.task.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text([
-              if (name == 'Overdue') DateFormat('EEE d MMM').format(i.when),
-              time.format(i.when),
-              if (i.step != null) 'Step of ${i.task.title}',
-              if (i.step == null) ?data.category(i.task.categoryId)?.name,
-            ].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: i.task.starred ? const Icon(Icons.star, size: 18, color: Colors.amber) : null,
-            onTap: () => onOpen(i.task),
           ),
       ],
     ]);
@@ -216,15 +262,18 @@ class _MiniBoardState extends State<MiniBoard> {
             ),
             if (open)
               for (final t in tasks)
-                ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.only(left: 56, right: 16),
-                  title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: t.stageSince == null
-                      ? null
-                      : Text('For ${describeSpell(DateTime.now().difference(t.stageSince!))}',
-                          style: TextStyle(fontSize: 12, color: hint)),
-                  onTap: () => widget.onOpen(t),
+                TaskMenuArea(
+                  task: t,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.only(left: 56, right: 16),
+                    title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: t.stageSince == null
+                        ? null
+                        : Text('For ${describeSpell(DateTime.now().difference(t.stageSince!))}',
+                            style: TextStyle(fontSize: 12, color: hint)),
+                    onTap: () => widget.onOpen(t),
+                  ),
                 ),
           ]);
         }),
@@ -235,7 +284,10 @@ class _MiniBoardState extends State<MiniBoard> {
       ),
       Center(
         child: OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => KanbanPage(store: store))),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              // The name marks Board in a computer's sidebar (item 124).
+              settings: RouteSettings(name: DeskView.board.name),
+              builder: (_) => KanbanPage(store: store))),
           icon: const Icon(Icons.open_in_full, size: 18),
           label: const Text('Open the whole board'),
         ),

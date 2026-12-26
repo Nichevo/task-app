@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "window_place.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -14,6 +15,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  maximised_ = RestoreWindowPlace(GetHandle());
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -28,7 +30,7 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    ShowWindowInPlace(GetHandle(), maximised_);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -51,6 +53,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Item 124: the window's place is kept when it is moved or resized by hand,
+  // when it closes, and when Windows shuts down.
+  if (message == WM_EXITSIZEMOVE || message == WM_CLOSE ||
+      (message == WM_ENDSESSION && wparam)) {
+    SaveWindowPlace(hwnd);
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

@@ -2057,3 +2057,27 @@ On the Windows app the panel's Statistics view was two short lists in a lot of e
 - Chart widgets in stats_page.dart made public (StatBars, PairChart, ChartKey, StatTile, describeSpan).
 - Tests: test/panel_test.dart.
 
+### 124: a desktop home screen (version 1.15.0)
+
+The first set from the Windows mock-ups. Everything here is for computers only (`isComputer`,
+`lib/desktop.dart`); phones and tablets keep their layout however wide they are.
+
+- `HomePageState._desk` (`lib/screens/home_page.dart`): `DeskSidebar` from a window of 900 px, then
+  the task list, the open task and `SidePanel` when the rest is at least 1000 px wide, two of them
+  below that. The widths (`deskListShare`, `deskPanelShare`), the hidden sidebar and the last view
+  are kept per device.
+- Views are pages of a nested `Navigator` (`_inner`), so they open beside the sidebar;
+  `_ViewObserver` tells the sidebar which one is on top.
+- `CommandBox` (`lib/widgets/command_box.dart`), Ctrl K: tasks first (`findTasks`: names before steps
+  before notes), then things to do and places to go. Ctrl Enter always adds what was typed.
+- `TaskActions` (`lib/task_actions.dart`) changes one or several tasks and gives a `Deed` with its
+  undo; the keys, the right-click menu (`lib/widgets/task_menu.dart`) and the bar for several tasks
+  all use it. Ctrl Z undoes the last one.
+- `TaskMenuHost` wraps the whole window with one menu; `TaskMenuArea` marks what can be right-clicked.
+  MenuAnchor has its own arrow and Esc keys, hence the second `Focus` inside it.
+- On a computer notes at the bottom are 560 px wide and close by themselves, also with an Undo.
+- Window place: `windows/runner/window_place.cpp`, in the registry (`HKCU\Software\TaskBlocks`).
+  Saved after moving or resizing, on closing and when Windows shuts down. If the title bar would
+  be off every screen the window is put in the middle; the first time it is 1440 x 860 or 90% of
+  the screen.
+- Tests: test/desktop_test.dart; the Windows job runs tool/window_place_check.ps1 on the built exe.

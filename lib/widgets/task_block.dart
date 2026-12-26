@@ -32,6 +32,7 @@ class TaskBlock extends StatelessWidget {
     this.trailing,
     this.archived = false,
     this.selected = false,
+    this.ring = false,
     this.lockedBy,
     this.categoryName,
     this.onStep,
@@ -65,6 +66,9 @@ class TaskBlock extends StatelessWidget {
 
   /// Outlined when it is the task open in the side pane.
   final bool selected;
+
+  /// Item 124: a coloured ring around it, for the task or tasks the keyboard acts on.
+  final bool ring;
 
   /// Title of the earlier task this one is waiting for; shown greyed with a lock.
   final String? lockedBy;
@@ -106,8 +110,15 @@ class TaskBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     const ink = Color(0xDD000000);
     final textTheme = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: ring
+          ? BoxDecoration(borderRadius: BorderRadius.circular(3), boxShadow: [
+              BoxShadow(color: scheme.primary, spreadRadius: 3.5),
+              BoxShadow(color: scheme.surface, spreadRadius: 1.5),
+            ])
+          : null,
       child: Material(
         color: color,
         shape: RoundedRectangleBorder(

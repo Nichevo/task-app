@@ -5,6 +5,7 @@ import '../models.dart';
 import '../store.dart';
 import '../task_list.dart';
 import '../widgets/task_colors.dart';
+import '../widgets/task_menu.dart';
 import 'settings_page.dart' show askText;
 import 'task_page.dart';
 import '../smart_lists.dart' show passesSmartList;
@@ -334,7 +335,7 @@ class _MatrixPageState extends State<MatrixPage> {
       if (t.waitingOn != null) 'Waiting on ${t.waitingOn}',
       if (data.category(t.categoryId) case final c?) c.name,
     ];
-    return Card(
+    final card = Card(
       margin: const EdgeInsets.only(top: 4),
       color: colour,
       child: InkWell(
@@ -373,5 +374,6 @@ class _MatrixPageState extends State<MatrixPage> {
         ),
       ),
     );
+    return TaskMenuArea(task: t, child: card);
   }
 }
