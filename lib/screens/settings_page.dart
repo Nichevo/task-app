@@ -22,6 +22,7 @@ import '../native.dart';
 import '../store.dart';
 import '../task_list.dart';
 import '../places.dart';
+import '../widgets/update_box.dart';
 import 'about_page.dart';
 import 'archive_page.dart';
 import 'backups_page.dart';
@@ -1279,6 +1280,12 @@ class _SettingsPageState extends State<SettingsPage> {
         return Scaffold(
           appBar: AppBar(title: const Text('Settings')),
           body: ListView(padding: const EdgeInsets.all(16), children: [
+            // Item 126: updates, on Windows.
+            if (store.updater case final u?) ...[
+              _heading('This version'),
+              UpdateBox(updater: u),
+              const Divider(height: 40),
+            ],
             // Item 114: one switch per helper; off hides it everywhere and keeps what it had.
             _heading('Smart helpers'),
             SwitchListTile(

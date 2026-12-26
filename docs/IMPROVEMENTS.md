@@ -2126,3 +2126,35 @@ the owner picked three.
 - Settings, Window Dock: a switch for each view, all on (`dockViewsOff` in device_settings.json).
   The list and the views are separate: the file goes only when everything is off.
 - Tests: test/dock_views_test.dart; tool/window_dock_check.ps1 checks the views on the built exe.
+
+### 126: update the Windows app from Settings (version 1.15.2)
+
+The owner asked for the Windows app to update easily. Built to the "updates from inside an app"
+spec, after a mock-up of the box (OK'd 2026-12-26).
+
+- **Releases:** the `release` job in `.github/workflows/build.yml` runs after `android` (the tests)
+  and `windows` on every push to main. It takes the installer the Windows job built and publishes it
+  as GitHub release `v<version>` (version from pubspec.yaml, so a merge that doesn't change it
+  publishes nothing), with the pull request's title as the notes.
+- **Installer:** `windows/installer/task_blocks.iss` (Inno Setup, built in the Windows job):
+  current user only, `%LOCALAPPDATA%\Programs\Task Blocks`; the tasks in `%APPDATA%` are never
+  touched. `/UPDATE` waits up to 60 seconds for the running copy to close (the single-instance mutex,
+  then the exe free for writing) and installs nothing if it doesn't; `/RELAUNCH` opens the app again.
+  Never change its AppId.
+- **App:** `lib/updates.dart` (`Updater`, Windows only, `store.updater`). Looks 20 seconds after
+  start and every 6 hours (half an hour after a failure; quiet when offline). Asks only
+  `GET /repos/Nichevo/task-app/releases?per_page=50` and the installer; skips drafts, prereleases,
+  odd tags and installers without a SHA-256 or from elsewhere. Install: asks again, downloads to
+  `updates/*.part` while hashing, refuses a wrong SHA-256 (deleted), `store.saveForUpdate` (save,
+  device settings, backup `tasks-<day>-before-<version>.json`; stops if it fails), starts the
+  installer, closes the usual way. Its own file is `updates.json`; the `updates` folder is emptied
+  on every start.
+- **Screen:** `lib/widgets/update_box.dart`: the "This version" box at the top of Settings and the
+  "New version" button above Settings in the sidebar. "What's new" still shows after an update.
+- The repository is public, so no key is needed.
+- **Tests:** test/updates_test.dart; `tool/update_check.ps1` on the Windows runner installs the app,
+  offers the same installer as 9.9.9 from a stand-in on 127.0.0.1 (`TASKBLOCKS_UPDATE_URL`, only
+  `http://127.0.0.1:<port>`; `TASKBLOCKS_UPDATE_TEST=install` stands in for the click) and checks
+  that the app saves, closes, the installer runs, and the app opens again with the same tasks.
+- The first version with this (1.15.2) has to be installed by hand, once on each PC. Without a code
+  signing certificate, Windows SmartScreen may warn about the installer the first time.

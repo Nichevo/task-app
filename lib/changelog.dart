@@ -9,6 +9,12 @@ class Release {
 }
 
 const releases = [
+  Release('1.15.2', 'December 2026', [
+    'Windows: update the app from Settings. The "This version" box at the top says which version runs, and when a newer one is out, what it brings and an "Update and restart" button. A small "New version" button above Settings shows while there is one.',
+    'The update is checked against what was published before it installs, everything is saved and backed up first, and the app opens again by itself. Nothing installs without your click, and a failed update changes nothing.',
+    'The app looks for new versions a few times a day; switch that off in the box, or press Look now.',
+    'Windows now has an installer (no administrator needed). Install this version by hand once on each PC; after that, updates come from Settings.',
+  ]),
   Release('1.15.1', 'December 2026', [
     'Windows: three views for Window Dock, for the card it opens when you point at the Task Blocks button. Pick one on the dock.',
     'Now and next shows what you are on, the focus timer, how long until the next planned task or work meeting, and the free time left today.',

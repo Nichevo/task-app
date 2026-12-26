@@ -7,6 +7,7 @@ import '../screens/smart_list_page.dart';
 import '../smart_lists.dart';
 import '../store.dart';
 import 'mode_chip.dart';
+import 'update_box.dart';
 
 /// Item 124: the sidebar on a computer: the focus mode, the command box, every view, the
 /// categories and smart lists with how many tasks are open, and Settings.
@@ -203,6 +204,8 @@ class DeskSidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
             child: Column(children: [
+              // Item 126: only while there is a new version to install.
+              if (store.updater case final u?) UpdateButton(updater: u, onTap: onSettings),
               _Row(leading: const Icon(Icons.settings_outlined, size: 19), label: 'Settings', onTap: onSettings),
               if (store.dropbox != null)
                 _Row(
