@@ -10,8 +10,11 @@
 // the main screen the first time. Returns true if it filled the screen.
 bool RestoreWindowPlace(HWND window);
 
-// Shows the window for the first time.
-void ShowWindowInPlace(HWND window, bool maximised);
+// Shows the window at the first frame. It can be on show by then: minimised by
+// Window Dock or the user, or brought to the front by a second start (item 123).
+// It is left like that, but fills the screen if |maximised|, or does so once it
+// is brought up.
+void ShowWindowInPlace(HWND window, bool maximised, bool minimised);
 
 // Keeps the place the window has now.
 void SaveWindowPlace(HWND window);

@@ -64,6 +64,10 @@ jobs:
         with:
           name: TaskBlocks-windows
           path: build/windows/x64/runner/Release/
+      # Item 123: one copy only, and links from Window Dock, tried on the real exe with made-up tasks.
+      - run: ./tool/window_dock_check.ps1 -Exe build/windows/x64/runner/Release/task_blocks.exe
+        shell: pwsh
+        timeout-minutes: 8
       # Item 124: the window comes back where it was, tried on the real exe.
       - run: ./tool/window_place_check.ps1 -Exe build/windows/x64/runner/Release/task_blocks.exe
         shell: pwsh

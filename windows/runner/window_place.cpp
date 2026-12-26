@@ -101,13 +101,24 @@ bool RestoreWindowPlace(HWND window) {
   return known && place.maximised != 0;
 }
 
-void ShowWindowInPlace(HWND window, bool maximised) {
-  ::ShowWindow(window, maximised ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
-  // The first call can follow the shortcut's own setting instead. Minimised is
-  // worth following, a normal window isn't.
-  if (maximised && !::IsZoomed(window) && !::IsIconic(window)) {
-    ::ShowWindow(window, SW_SHOWMAXIMIZED);
+void ShowWindowInPlace(HWND window, bool maximised, bool minimised) {
+  if (!::IsWindowVisible(window)) {
+    ::ShowWindow(window, minimised   ? SW_SHOWMINNOACTIVE
+                         : maximised ? SW_SHOWMAXIMIZED
+                                     : SW_SHOWNORMAL);
   }
+  // Also when Windows followed the shortcut's own setting for the first call.
+  if (!maximised || ::IsZoomed(window)) return;
+  if (!::IsIconic(window)) {
+    ::ShowWindow(window, SW_SHOWMAXIMIZED);
+    return;
+  }
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(placement);
+  if (!::GetWindowPlacement(window, &placement)) return;
+  placement.flags |= WPF_RESTORETOMAXIMIZED;
+  placement.showCmd = SW_SHOWMINNOACTIVE;
+  ::SetWindowPlacement(window, &placement);
 }
 
 void SaveWindowPlace(HWND window) {

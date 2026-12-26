@@ -33,8 +33,8 @@ function Wait-For([string]$What, [scriptblock]$Test, [int]$Seconds = 60) {
   }
   throw "FAILED: $What (window at $(Place), fills the screen: $([P.U]::IsZoomed((Window))))"
 }
-function Open-App([string]$What) {
-  Start-Process $Exe
+function Open-App([string]$What, [string[]]$With = @()) {
+  if ($With) { Start-Process $Exe $With } else { Start-Process $Exe }
   Wait-For "$What" { (Window) -ne [IntPtr]::Zero -and [P.U]::IsWindowVisible((Window)) }
 }
 function Close-App {
@@ -60,6 +60,13 @@ Wait-For 'it fills the screen' { [P.U]::IsZoomed((Window)) } 10
 Close-App
 Open-App 'started again'
 Wait-For 'it fills the screen again' { [P.U]::IsZoomed((Window)) } 10
+Close-App
+# Item 123: a tick on Window Dock starts the app minimised.
+Open-App 'started minimised' 'taskblocks://done?id=none'
+Wait-For 'minimised' { [P.U]::IsIconic((Window)) } 10
+Start-Sleep 1
+[void][P.U]::ShowWindow((Window), 9)
+Wait-For 'it fills the screen once it is brought up' { [P.U]::IsZoomed((Window)) } 10
 [void][P.U]::ShowWindow((Window), 9)
 Wait-For 'and goes back to the size it had' { (Place) -eq '90,70 760x540' } 10
 

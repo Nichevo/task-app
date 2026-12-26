@@ -33,6 +33,7 @@ import 'modes_page.dart';
 import 'template_page.dart' show TemplatePage;
 import 'work_import_page.dart' show importWorkMeetings;
 import '../tags.dart';
+import '../window_dock.dart';
 import '../widgets/tag_widgets.dart';
 
 /// Choices for the extra reminder before a task is due, in minutes.
@@ -1203,6 +1204,52 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
+  /// Item 123: the list Task Blocks gives Window Dock (Windows only).
+  List<Widget> _windowDockSettings() {
+    final lists = data.smartLists;
+    final listId = lists.any((l) => l.id == store.dockList) ? store.dockList! : '';
+    return [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        secondary: const Icon(Icons.view_sidebar_outlined),
+        title: const Text('Show my tasks on Window Dock'),
+        subtitle: const Text('A short list at the side of the screen. Click a task there to open it, or tick it off '
+            'without opening Task Blocks. While this is on, Dropbox is checked every 5 minutes for changes '
+            'from your other devices.'),
+        value: store.dockOn,
+        onChanged: (v) => store.setDock(on: v),
+      ),
+      if (store.dockOn) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('What to show'),
+          subtitle: Text(listId.isEmpty
+              ? 'Key tasks: late, due today and starred, filled up from What should I do now'
+              : 'A smart list'),
+          trailing: DropdownButton<String>(
+            value: listId,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Key tasks')),
+              for (final l in lists) DropdownMenuItem(value: l.id, child: Text('${l.emoji} ${l.name}')),
+            ],
+            onChanged: (v) => v == null || v.isEmpty ? store.setDock(keyTasks: true) : store.setDock(list: v),
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('How many at most'),
+          trailing: DropdownButton<int>(
+            value: store.dockMax,
+            items: [
+              for (var n = dockMinLimit; n <= dockMaxLimit; n++) DropdownMenuItem(value: n, child: Text('$n')),
+            ],
+            onChanged: (v) => store.setDock(max: v),
+          ),
+        ),
+      ],
+    ];
+  }
+
   Widget _heading(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 4),
         child: Text(text, style: Theme.of(context).textTheme.titleMedium),
@@ -1794,6 +1841,11 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             const Divider(height: 40),
+            if (WindowDock.supported) ...[
+              _heading('Window Dock'),
+              ..._windowDockSettings(),
+              const Divider(height: 40),
+            ],
             _heading('Dropbox sync'),
             Text('Status: ${store.syncStatus}'),
             const SizedBox(height: 12),

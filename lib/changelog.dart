@@ -18,6 +18,12 @@ const releases = [
     'Select several tasks with Ctrl click or Shift click and change them together, with one Undo.',
     'The Windows app opens where you left it: the same place, the same size, and filling the screen if it did. It never opens off the screen after you unplug a monitor.',
   ]),
+  Release('1.14.5', 'December 2026', [
+    'Windows: Task Blocks can show your key tasks on Window Dock. It writes a short list (late first, then due today, then starred, filled up from What should I do now) that the dock shows at the side of the screen. Click a task there to open it, or tick it off without the window coming up.',
+    'Only one copy of Task Blocks now runs on Windows. Starting it again brings the open one to the front instead, so two copies can no longer save over each other.',
+    'While the dock list is on, Dropbox is checked every 5 minutes, also with the window minimised, so a task ticked on your phone leaves the list.',
+    'Turn it off, pick a smart list instead, or show 3 to 10 tasks in Settings, Window Dock.',
+  ]),
   Release('1.14.4', 'December 2026', [
     'The Statistics view in the right-hand panel is fuller on a wide screen: headline tiles across the top (done today, this week against last week, streak, open, overdue in red, on time), then cards in two columns.',
     'New cards: added vs done over the last 14 days, done per week over 12 weeks, open tasks over 30 days, due in the next 7 days, early or late, and the oldest open tasks (tap one to open it). By category now has bars for done and open.',
