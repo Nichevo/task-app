@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:task_blocks/dock_views.dart' show dockViews;
 import 'package:task_blocks/dropbox.dart';
 import 'package:task_blocks/main.dart' show TaskApp;
 import 'package:task_blocks/models.dart';
@@ -248,6 +249,7 @@ void main() {
       expect(f.readAsStringSync(), contains('Due later today'));
 
       s.setDock(on: false);
+      s.dockViewsOff.addAll([for (final v in dockViews) v.id]);
       await w.write();
       expect(f.existsSync(), isFalse);
     });

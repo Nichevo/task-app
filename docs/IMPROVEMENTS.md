@@ -2106,3 +2106,23 @@ The first set from the Windows mock-ups. Everything here is for computers only (
   be off every screen the window is put in the middle; the first time it is 1440 x 860 or 90% of
   the screen.
 - Tests: test/desktop_test.dart; the Windows job runs tool/window_place_check.ps1 on the built exe.
+
+### 125: views for Window Dock (version 1.15.1)
+
+When the owner points at an app's button on Window Dock, a card opens beside it. An app can offer
+views made for that card in the `views` part of its feed file. Six were proposed with a mock-up;
+the owner picked three.
+
+- `lib/dock_views.dart`: `dockViews` is the one list, each view a function that gives its rows.
+  `DockRow` and `DockView.toJson` keep to the dock's limits; a view that has nothing to show, or
+  goes wrong, still gives a row, so the owner's choice on the dock doesn't jump.
+- `nowAndNext`: from `layoutDay` (Day plan and work meetings, without phone events, which Windows
+  doesn't get) and `focusNow`. `leftToday`: open tasks due by tonight (`dueBy`) or with an open time
+  today; the time left runs to the end of working hours, after that to the end of the Day plan's
+  day, less meetings and driving. `projectsOnTrack`: tasks with steps by `taskPace`.
+- `WindowDock` writes every 20 seconds (was a minute). `WindowDock.close`, from
+  `onExitRequested`, takes the views out and keeps the list; it also saves a change made just before
+  closing. The app closes after 2 seconds at most, whatever happens.
+- Settings, Window Dock: a switch for each view, all on (`dockViewsOff` in device_settings.json).
+  The list and the views are separate: the file goes only when everything is off.
+- Tests: test/dock_views_test.dart; tool/window_dock_check.ps1 checks the views on the built exe.

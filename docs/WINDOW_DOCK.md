@@ -1,7 +1,8 @@
 # Window Dock feed (Windows)
 
 Task Blocks on Windows can give Window Dock, a separate program that keeps windows at the side of
-the screen, a short list of key tasks. This is only for the Windows app (item 123, version 1.14.5).
+the screen, a short list of key tasks, and views for the card it opens beside the app's button.
+This is only for the Windows app (items 123 and 125, versions 1.14.5 and 1.15.1).
 
 ## The file
 
@@ -19,7 +20,19 @@ the screen, a short list of key tasks. This is only for the Windows app (item 12
     {"id": "t-102", "title": "Ring the plumber", "due": "2026-03-04T15:00", "star": true, "note": "Home"},
     {"id": "t-103", "title": "Choose a paint colour", "star": true}
   ],
-  "more": 14
+  "more": 14,
+  "views": [
+    {
+      "id": "today",
+      "name": "Left today",
+      "rows": [
+        {"label": "Done", "value": "3 of 8", "share": 0.375},
+        {"label": "Work left", "value": "2 h 40 min"},
+        {"label": "Time left until 17:00", "value": "4 h 30 min", "level": "ok"},
+        {"label": "Overdue", "value": "2", "level": "bad"}
+      ]
+    }
+  ]
 }
 ```
 
@@ -32,9 +45,10 @@ the screen, a short list of key tasks. This is only for the Windows app (item 12
 - `more`: the other open tasks (not habits, not snoozed, not hidden by the focus mode).
 
 It is written to `taskblocks.json.tmp` and renamed over the old file, under a second after a
-change, as a snooze ends, and once a minute. Nothing is written when `%LOCALAPPDATA%\WindowDock`
-doesn't exist; the `feeds` folder is made when it is missing. Switching the list off in Settings
-deletes the file. When Task Blocks closes the file stays.
+change, as a snooze ends, and every 20 seconds. Nothing is written when `%LOCALAPPDATA%\WindowDock`
+doesn't exist; the `feeds` folder is made when it is missing. Switched off in Settings, the list
+(`openTask`, `doneTask`, `tasks` and `more`) or a view is left out; with everything off the file is
+deleted. When Task Blocks closes, the views go and the list stays.
 
 ## Which tasks
 
@@ -45,6 +59,25 @@ column are left out, and so is what the focus mode hides, unless it still breaks
 
 Or a smart list, picked in Settings, by due date then the app's own order. The same tasks are left
 out, except that a smart list of tasks waiting on someone does show those.
+
+## Views
+
+Each view has an `id` that never changes, a `name` of at most 24 letters and 1 to 14 `rows`: a
+`label` (at most 40), and if there is one a `value` (at most 20), a `level` that colours it ("ok",
+"warn" or "bad") and a `share` from 0 to 1 for a bar. The dock also knows `graph`, `picture` and
+`part`, which Task Blocks doesn't use.
+
+- `now`, Now and next: what is on now on the Day plan or as a work meeting, the focus timer, the
+  next two things, and the free time left in working hours. With nothing more today, the first
+  thing tomorrow. The phone's calendar isn't in it, as Windows doesn't get those events.
+- `today`, Left today: tasks ticked today out of those and the ones left (due by tonight, or with a
+  time planned today). The work left is the rest of their planned times, or their estimate when
+  they have none; the time left leaves out meetings and driving.
+- `projects`, Projects on track: up to 8 tasks with steps, late ones first, then ones behind their
+  due date, as on the board.
+
+All leave out habits, snoozed tasks and what the focus mode hides. To add a view, write a function
+and add it to `dockViews` in `lib/dock_views.dart`.
 
 ## Clicks from the dock
 
@@ -61,5 +94,5 @@ an installed one.
 
 ## Keeping up with other devices
 
-While the list is on, Dropbox is checked every 5 minutes, also with the window minimised or
+While the list or a view is on, Dropbox is checked every 5 minutes, also with the window minimised or
 hidden: only the file's `rev` is asked for, and the tasks are synced when it changed.

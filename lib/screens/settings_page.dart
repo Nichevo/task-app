@@ -33,6 +33,7 @@ import 'modes_page.dart';
 import 'template_page.dart' show TemplatePage;
 import 'work_import_page.dart' show importWorkMeetings;
 import '../tags.dart';
+import '../dock_views.dart' show dockViews;
 import '../window_dock.dart';
 import '../widgets/tag_widgets.dart';
 
@@ -1214,8 +1215,7 @@ class _SettingsPageState extends State<SettingsPage> {
         secondary: const Icon(Icons.view_sidebar_outlined),
         title: const Text('Show my tasks on Window Dock'),
         subtitle: const Text('A short list at the side of the screen. Click a task there to open it, or tick it off '
-            'without opening Task Blocks. While this is on, Dropbox is checked every 5 minutes for changes '
-            'from your other devices.'),
+            'without opening Task Blocks.'),
         value: store.dockOn,
         onChanged: (v) => store.setDock(on: v),
       ),
@@ -1247,6 +1247,19 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ],
+      const SizedBox(height: 12),
+      Text('Views', style: Theme.of(context).textTheme.titleSmall),
+      const Text('Pick one on the dock for the card that opens when you point at the Task Blocks button.'),
+      for (final v in dockViews)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(v.name),
+          subtitle: Text(v.about),
+          value: !store.dockViewsOff.contains(v.id),
+          onChanged: (on) => store.setDockView(v.id, on),
+        ),
+      const SizedBox(height: 4),
+      const Text('While any of these is on, Dropbox is checked every 5 minutes for changes from your other devices.'),
     ];
   }
 

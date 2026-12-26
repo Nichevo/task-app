@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'auto_plan.dart' show isBlockedStage, nextStep, rankPicks;
+import 'dock_views.dart';
 import 'models.dart';
 import 'modes.dart' show modeNow;
 import 'smart_lists.dart';
@@ -17,7 +18,8 @@ import 'store.dart';
 /// windows at the side of the screen. Task Blocks writes the list to
 /// `%LOCALAPPDATA%\WindowDock\feeds\taskblocks.json`; the dock draws it and runs
 /// `task_blocks.exe "taskblocks://open?id=…"` or `"taskblocks://done?id=…"` when a task is
-/// clicked or ticked. Windows only; the file's form is in docs/WINDOW_DOCK.md.
+/// clicked or ticked. Item 125 adds views for the card the dock opens beside the app's button
+/// (dock_views.dart). Windows only; the file's form is in docs/WINDOW_DOCK.md.
 
 /// The most tasks the dock can be given, and the fewest the setting allows.
 const dockMaxLimit = 10;
@@ -40,9 +42,6 @@ bool dockSkips(AppData data, Task t, DateTime now, {bool waiting = false}) =>
     (!waiting && (t.waitingOn?.trim().isNotEmpty ?? false)) ||
     (t.kanban && isBlockedStage(data, t.stageId)) ||
     !modeNow.shows(data, t, now);
-
-/// Whether [t] counts as an open task in "more": what the list would show.
-bool _dockOpen(AppData data, Task t, DateTime now) => !t.habit && !t.isSnoozed(now) && modeNow.shows(data, t, now);
 
 /// The tasks to show, in order: from the smart list [listId], or the key tasks when it is null or
 /// no longer exists.
@@ -87,12 +86,6 @@ List<Task> dockTasks(AppData data, DateTime now, {String? listId, int max = dock
   return out;
 }
 
-String _clip(String s, int n) {
-  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (n < 1) return '';
-  return s.length <= n ? s : '${s.substring(0, math.max(0, n - 1)).trimRight()}…';
-}
-
 /// The dock's second line: the next open step with the count ("Next: find the photos (2/5)"),
 /// or the category with the count ("Club, 2/5 done"), or just the category. Null when there is
 /// nothing to say.
@@ -105,12 +98,12 @@ String? dockNote(AppData data, Task t) {
     if (next != null && next.title.trim().isNotEmpty) {
       const head = 'Next: ';
       final tail = ' ($count)';
-      return '$head${_clip(next.title, dockNoteLength - head.length - tail.length)}$tail';
+      return '$head${dockClip(next.title, dockNoteLength - head.length - tail.length)}$tail';
     }
     final tail = '$count done';
-    return cat.isEmpty ? tail : '${_clip(cat, dockNoteLength - tail.length - 2)}, $tail';
+    return cat.isEmpty ? tail : '${dockClip(cat, dockNoteLength - tail.length - 2)}, $tail';
   }
-  return cat.isEmpty ? null : _clip(cat, dockNoteLength);
+  return cat.isEmpty ? null : dockClip(cat, dockNoteLength);
 }
 
 /// Local time without a zone, to the minute: 2026-03-02T17:00.
@@ -128,20 +121,28 @@ Map<String, dynamic> dockTaskJson(AppData data, Task t) {
   };
 }
 
-/// Everything in taskblocks.json.
+/// Everything in taskblocks.json: the list, unless [tasks] is off, and [views].
 Map<String, dynamic> dockFeed(AppData data, DateTime now,
-    {required int pid, required String exe, String? listId, int max = dockMaxDefault}) {
+    {required int pid,
+    required String exe,
+    bool tasks = true,
+    String? listId,
+    int max = dockMaxDefault,
+    Iterable<DockView> views = const []}) {
   final shown = dockTasks(data, now, listId: listId, max: max);
   final ids = {for (final t in shown) t.id};
-  final more = data.active.where((t) => !ids.contains(t.id) && _dockOpen(data, t, now)).length;
+  final more = data.active.where((t) => !ids.contains(t.id) && dockOpen(data, t, now)).length;
   return {
     'app': 'Task Blocks',
     'pid': pid,
     'open': exe,
-    'openTask': 'taskblocks://open?id={id}',
-    'doneTask': 'taskblocks://done?id={id}',
-    'tasks': [for (final t in shown) dockTaskJson(data, t)],
-    'more': more,
+    if (tasks) ...{
+      'openTask': 'taskblocks://open?id={id}',
+      'doneTask': 'taskblocks://done?id={id}',
+      'tasks': [for (final t in shown) dockTaskJson(data, t)],
+      'more': more,
+    },
+    if (views.isNotEmpty) 'views': [for (final v in views) v.toJson(data, now)],
   };
 }
 
@@ -175,29 +176,49 @@ class WindowDock {
   File? get file => folder == null ? null : File('${folder!.path}/feeds/taskblocks.json');
 
   Timer? _soon;
-  Timer? _minute;
+  Timer? _steady;
   Timer? _snoozeEnd;
   Timer? _poll;
   String? _last;
   Future<void> _writing = Future.value();
+  bool _started = false;
+  bool _closing = false;
+
+  /// The views switched on in Settings.
+  List<DockView> get views => [for (final v in dockViews) if (!store.dockViewsOff.contains(v.id)) v];
+
+  /// Whether the dock is given anything at all.
+  bool get on => store.dockOn || views.isNotEmpty;
 
   void start() {
+    _started = true;
     store.addListener(_onChange);
-    // Once a minute even when nothing changed, so the dock can tell the app is running.
-    _minute = Timer.periodic(const Duration(minutes: 1), (_) => write(force: true));
+    // Every 20 seconds even when nothing changed: the views count down the minutes, and the dock
+    // can tell the app is running.
+    _steady = Timer.periodic(const Duration(seconds: 20), (_) => write(force: true));
     // Timers keep going while the window is minimised or hidden by the dock.
     _poll = Timer.periodic(const Duration(minutes: 5), (_) {
-      if (store.dockOn && file != null) unawaited(store.pollDropbox());
+      if (on && file != null) unawaited(store.pollDropbox());
     });
     unawaited(write(force: true));
   }
 
   void stop() {
     store.removeListener(_onChange);
-    for (final t in [_soon, _minute, _snoozeEnd, _poll]) {
+    for (final t in [_soon, _steady, _snoozeEnd, _poll]) {
       t?.cancel();
     }
   }
+
+  /// The app is closing: the views go, as they'd soon be wrong, and the list stays.
+  Future<void> close() async {
+    if (!_started || _closing) return;
+    stop();
+    _closing = true;
+    await (_writing = _writing.then((_) => _write(true)).catchError(_failed));
+  }
+
+  static void _failed(Object e) => debugPrint('Window Dock: $e');
 
   void _onChange() {
     _soon ??= Timer(const Duration(milliseconds: 700), () {
@@ -206,24 +227,25 @@ class WindowDock {
     });
   }
 
-  /// Writes the file when what it holds changed (or always with [force]); removes it when the
-  /// switch is off. Never throws: a problem here must not disturb the app.
-  Future<void> write({bool force = false}) => _writing = _writing.then((_) => _write(force)).catchError((Object e) {
-        debugPrint('Window Dock: $e');
-      });
+  /// Writes the file when what it holds changed (or always with [force]); removes it when
+  /// everything is switched off. Never throws: a problem here must not disturb the app.
+  Future<void> write({bool force = false}) =>
+      _closing ? _writing : _writing = _writing.then((_) => _write(force)).catchError(_failed);
 
   Future<void> _write(bool force) async {
     final f = file;
     if (f == null || !await folder!.exists()) return;
-    if (!store.dockOn) {
+    final show = _closing ? const <DockView>[] : views;
+    if (!store.dockOn && show.isEmpty) {
       _last = null;
       if (await f.exists()) await f.delete();
       return;
     }
     final now = DateTime.now();
-    _armSnoozeEnd(now);
+    if (!_closing) _armSnoozeEnd(now);
     final text = const JsonEncoder.withIndent('  ').convert(
-        dockFeed(store.data, now, pid: processId, exe: exe, listId: store.dockList, max: store.dockMax));
+        dockFeed(store.data, now,
+            pid: processId, exe: exe, tasks: store.dockOn, listId: store.dockList, max: store.dockMax, views: show));
     if (!force && text == _last) return;
     await f.parent.create(recursive: true);
     final tmp = File('${f.path}.tmp');
@@ -232,7 +254,7 @@ class WindowDock {
     _last = text;
   }
 
-  /// A snoozed task comes back on the list as its snooze ends, not at the next minute.
+  /// A snoozed task comes back on the list as its snooze ends, not up to 20 seconds later.
   void _armSnoozeEnd(DateTime now) {
     DateTime? next;
     for (final t in store.data.active) {
@@ -243,7 +265,7 @@ class WindowDock {
     _snoozeEnd = null;
     if (next == null) return;
     final wait = next.difference(now) + const Duration(milliseconds: 300);
-    if (wait > const Duration(days: 1)) return; // The minute timer arms it again later.
+    if (wait > const Duration(days: 1)) return; // Armed again at a later write.
     _snoozeEnd = Timer(wait, () => unawaited(write()));
   }
 }

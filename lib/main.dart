@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 
@@ -33,9 +34,11 @@ void main([List<String> args = const []]) {
   });
   // Item 123: links from a second start of the app, and the Window Dock list.
   WindowsLinks? links;
+  WindowDock? dock;
   if (WindowDock.supported) {
     links = WindowsLinks()..start();
-    ready.then((_) => WindowDock(store).start());
+    final d = dock = WindowDock(store);
+    ready.then((_) => d.start());
   }
   runApp(TaskApp(
       store: store,
@@ -43,12 +46,13 @@ void main([List<String> args = const []]) {
       reminders: reminders,
       ready: ready,
       startLink: WindowsLinks.linkFrom(args),
-      links: links?.links));
+      links: links?.links,
+      onExit: dock?.close));
 }
 
 class TaskApp extends StatefulWidget {
   const TaskApp(
-      {super.key, required this.store, this.widgets, this.reminders, this.ready, this.startLink, this.links});
+      {super.key, required this.store, this.widgets, this.reminders, this.ready, this.startLink, this.links, this.onExit});
 
   final AppStore store;
   final HomeWidgets? widgets;
@@ -63,6 +67,9 @@ class TaskApp extends StatefulWidget {
   /// later by a second start.
   final Uri? startLink;
   final Stream<Uri>? links;
+
+  /// Item 125 (Windows): what to finish before the app closes.
+  final Future<void> Function()? onExit;
 
   @override
   State<TaskApp> createState() => _TaskAppState();
@@ -95,6 +102,7 @@ class _TaskAppState extends State<TaskApp> {
       },
       // Save straight away rather than waiting for the usual short delay.
       onPause: widget.store.flush,
+      onExitRequested: widget.onExit == null ? null : _exit,
     );
     _takeShared();
     // Item 114 B: how long a just-ticked task really took.
@@ -140,6 +148,16 @@ class _TaskAppState extends State<TaskApp> {
     _actuals?.cancel();
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// Item 125: saves what's pending and finishes [TaskApp.onExit], without ever keeping the app open.
+  Future<AppExitResponse> _exit() async {
+    try {
+      await Future.wait([widget.store.flush(), widget.onExit!()]).timeout(const Duration(seconds: 2));
+    } catch (e) {
+      debugPrint('Closing: $e');
+    }
+    return AppExitResponse.exit;
   }
 
   Future<void> _takeShared() async {

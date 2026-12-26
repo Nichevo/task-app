@@ -25,7 +25,10 @@ void main() {
   test('presses on the widget are done again in the app at the times they were made', () {
     final s = AppStore();
     final t = s.addTask('Order worktops');
-    final t0 = DateTime.now().subtract(const Duration(hours: 2));
+    // Yesterday from noon: focus over midnight is split between the two days, so from "two hours
+    // ago" this failed when run just after midnight.
+    final today = DateTime.now();
+    final t0 = DateTime(today.year, today.month, today.day - 1, 12);
     s.applyFocusOp('start', t0, taskId: t.id);
     final f = focusNow!;
     expect(f.taskId, t.id);
