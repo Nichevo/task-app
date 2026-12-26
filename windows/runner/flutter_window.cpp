@@ -6,6 +6,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "single_instance.h"
+#include "window_place.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -17,6 +18,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  maximised_ = RestoreWindowPlace(GetHandle());
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -49,15 +51,7 @@ bool FlutterWindow::OnCreate() {
       });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    // Item 123: the first frame can come after the window was already shown:
-    // minimised by Window Dock or the user, or brought to the front by a second
-    // start. Leave it as it is then.
-    if (::IsWindowVisible(GetHandle())) return;
-    if (start_minimised_) {
-      ::ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
-    } else {
-      this->Show();
-    }
+    ShowWindowInPlace(GetHandle(), maximised_, start_minimised_);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -104,6 +98,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Item 124: the window's place is kept when it is moved or resized by hand,
+  // when it closes, and when Windows shuts down.
+  if (message == WM_EXITSIZEMOVE || message == WM_CLOSE ||
+      (message == WM_ENDSESSION && wparam)) {
+    SaveWindowPlace(hwnd);
+  }
+
   // Item 123: started again just after closing it, the app must open again
   // rather than hand over to the copy that is on its way out.
   if (message == WM_CLOSE || message == WM_DESTROY) {

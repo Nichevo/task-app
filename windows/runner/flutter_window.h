@@ -52,6 +52,9 @@ class FlutterWindow : public Win32Window {
   // Handles a second start's arguments (WM_COPYDATA).
   void TakeHandOver(HWND hwnd, const std::vector<std::string>& args);
   void SendLink(const std::string& link);
+
+  // Whether the window filled the screen when the app was last used.
+  bool maximised_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

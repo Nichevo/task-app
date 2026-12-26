@@ -53,6 +53,10 @@ import '../tags.dart';
 import '../smart_lists.dart';
 import '../widgets/smart_list_drawer.dart';
 import 'smart_list_page.dart';
+import '../desktop.dart';
+import '../widgets/command_box.dart';
+import '../widgets/desk_sidebar.dart';
+import '../widgets/task_menu.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.store});
@@ -87,6 +91,15 @@ class HomePageState extends State<HomePage> {
 
   /// The task open for editing: beside the list on wide screens, in place of it on narrow ones.
   String? _selectedId;
+
+  /// Item 124, on a computer: the task the keyboard acts on (ringed), its place in the list, and
+  /// the tasks picked with Ctrl or Shift and a click.
+  String? _cursor;
+  int _cursorAt = 0;
+  final _picked = <String>{};
+
+  /// Item 124: the category picked in the sidebar ('' = no category), or null for all.
+  String? _category;
 
   /// Whether snoozed tasks are shown anyway.
   bool _showSnoozed = false;
@@ -151,6 +164,8 @@ class HomePageState extends State<HomePage> {
     _lifecycle.dispose();
     _search.dispose();
     _searchFocus.dispose();
+    _keys.dispose();
+    _viewNow.dispose();
     store.removeListener(_checkEvents);
     store.removeListener(_showAutoNote);
     super.dispose();
@@ -236,14 +251,16 @@ class HomePageState extends State<HomePage> {
   /// Opens a task (e.g. from the home screen widget or a reminder), on top of whatever page is open.
   void openTask(String id) {
     if (data.task(id) == null) return;
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    _backToTasks();
     _select(id);
   }
 
   /// Puts the cursor in the add box (e.g. from the quick-add widget), with [text] filled in
   /// and [categoryId] already chosen.
   void focusAdd({String? text, String? categoryId, String? source}) {
-    _select(null);
+    if (isComputer) _backToTasks();
+    // Item 124: beside the list the open task can stay.
+    if (!isComputer || !(_wasWide ?? false)) _select(null);
     // Item 114: the simple view has no add box, so adding (a widget, a share) leaves it.
     if (store.simpleView) {
       store.setSimpleView(false);
@@ -254,11 +271,11 @@ class HomePageState extends State<HomePage> {
     _addBar.currentState?.focus(text: text, categoryId: categoryId, source: source);
   }
 
-  void openCalendar(DateTime? day) => _open(context, CalendarPage(store: store, initialDay: day));
+  void openCalendar(DateTime? day) => _openView(DeskView.calendar, CalendarPage(store: store, initialDay: day));
 
   /// Item 101: the Day plan (the Calendar's Day mode).
   void openDayPlan([DateTime? day, bool autoPlan = false]) =>
-      _open(context, CalendarPage(store: store, mode: 'day', initialDay: day, autoPlan: autoPlan));
+      _openView(DeskView.dayPlan, CalendarPage(store: store, mode: 'day', initialDay: day, autoPlan: autoPlan));
 
   /// Item 114 F: pick a template, then name it and give its date.
   Future<void> openNewFromTemplate() async {
@@ -299,7 +316,7 @@ class HomePageState extends State<HomePage> {
         store: store,
         onOpenTask: (t) => openTask(t.id),
         onPlanDay: (d) {
-          Navigator.of(context).pop();
+          _nav.pop();
           openDayPlan(d, true);
         },
       ));
@@ -318,12 +335,12 @@ class HomePageState extends State<HomePage> {
       WrapUpPage(
         store: store,
         onOpenDay: (d) {
-          Navigator.of(context).pop();
+          _nav.pop();
           openDayPlan(d);
         },
       ));
 
-  void openStats() => _open(context, StatsPage(store: store));
+  void openStats() => _openView(DeskView.stats, StatsPage(store: store));
 
   /// Item 102: the mode picker, from the Focus mode widget or quick settings tile.
   void openModeSheet() => showModeSheet(context, store);
@@ -351,27 +368,32 @@ class HomePageState extends State<HomePage> {
         return;
     }
     // Not twice on top of each other.
-    Navigator.of(context).popUntil((r) => r.isFirst);
-    openFocus(context, store);
+    _backToTasks();
+    openFocus(_pageContext, store);
   }
 
-  void openBoard({String? stageId}) => _open(context, KanbanPage(store: store, initialStage: stageId));
+  void openBoard({String? stageId}) => _openView(DeskView.board, KanbanPage(store: store, initialStage: stageId));
 
   /// The archive: in the right-hand pane on wide screens, its own page otherwise.
   void openArchive() {
-    if (MediaQuery.sizeOf(context).width < _twoPaneWidth) return _open(context, ArchivePage(store: store));
+    if (!(_wasWide ?? MediaQuery.sizeOf(context).width >= _twoPaneWidth)) return _open(context, ArchivePage(store: store));
     store.showPanel(PanelView.archive);
+    // Item 124: it may be asked for from another view on a computer, or with the panel hidden.
+    if (isComputer) {
+      _backToTasks();
+      store.setPanelClosed(false);
+    }
     _select(null);
   }
 
   void openGantt({String? categoryId}) =>
-      _open(context, GanttPage(store: store, initialCategory: categoryId == null || categoryId.isEmpty ? null : categoryId));
+      _openView(DeskView.gantt, GanttPage(store: store, initialCategory: categoryId == null || categoryId.isEmpty ? null : categoryId));
 
   void openAchievements() => _open(context, AchievementsPage(store: store));
 
   void openHabits() => _open(context, HabitsPage(store: store));
 
-  void openMatrix({MatrixBox? box}) => _open(context, MatrixPage(store: store, initialBox: box));
+  void openMatrix({MatrixBox? box}) => _openView(DeskView.matrix, MatrixPage(store: store, initialBox: box));
 
   /// Text shared from another app: one task, or several when it is a list.
   Future<void> addShared(SharedText shared) async {
@@ -392,6 +414,7 @@ class HomePageState extends State<HomePage> {
   void _complete(Task t) {
     final index = data.active.indexOf(t);
     final spawned = store.complete(t);
+    if (isComputer) _gone([t]);
     _snack(
         spawned == null
             ? 'Archived "${t.title}"'
@@ -410,22 +433,38 @@ class HomePageState extends State<HomePage> {
   void _delete(Task t) {
     final index = data.active.indexOf(t);
     store.delete(t);
+    if (isComputer) _gone([t]);
     _snack('Deleted "${t.title}"', () => store.undelete(t, index));
   }
 
   void _snack(String text, VoidCallback undo) {
+    _undoable(text, undo);
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(text), action: SnackBarAction(label: 'Undo', onPressed: undo)));
+      ..showSnackBar(SnackBar(
+        content: Text(text),
+        // Item 124: on a computer it goes away by itself, as Ctrl Z still undoes.
+        persist: isComputer ? false : null,
+        duration: Duration(seconds: isComputer ? 7 : 4),
+        action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              _undo = null;
+              undo();
+            }),
+      ));
   }
 
   void _open(BuildContext context, Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+      (_inner.currentState ?? Navigator.of(context)).push(MaterialPageRoute(builder: (_) => page));
 
   /// Wide enough (unfolded Fold, tablet, wide window) to show two panes.
   static const _twoPaneWidth = 600.0;
 
-  void _select(String? id) => setState(() => _selectedId = id);
+  void _select(String? id) => setState(() {
+        _selectedId = id;
+        if (isComputer && id != null) _moveCursorTo(id);
+      });
 
   String get _query => _searching ? _search.text.trim() : '';
 
@@ -447,7 +486,8 @@ class HomePageState extends State<HomePage> {
         : data.active.where((t) =>
             !t.habit &&
             (_showSnoozed || !t.isSnoozed(now)) &&
-            modeNow.showOf(data, t) == show &&
+            // Item 124: a category picked in the sidebar shows even when the mode has it Quiet.
+            (_category != null ? show == CatShow.show : modeNow.showOf(data, t) == show) &&
             passesFilter(t, _filter, now) &&
             passesTagFilter(t, store.liveTagFilter) &&
             _inList(t, now) &&
@@ -455,8 +495,12 @@ class HomePageState extends State<HomePage> {
     return sortTasks(shown.toList(), data, now);
   }
 
-  /// Item 114 (11): whether [t] is on the smart list picked in the ☰ menu (true when none is).
+  /// Item 114 (11): whether [t] is on the smart list picked in the ☰ menu (true when none is),
+  /// and in the category picked in the sidebar.
   bool _inList(Task t, DateTime now) {
+    if (_category case final c?) {
+      if (c.isEmpty ? data.category(t.categoryId) != null : t.categoryId != c) return false;
+    }
     final l = store.activeSmartList;
     return l == null || passesSmartList(t, l, data, now);
   }
@@ -500,9 +544,12 @@ class HomePageState extends State<HomePage> {
     ];
   }
 
+  /// One category on its own needs no headings.
+  bool get _grouped => data.groupByCategory && _category == null;
+
   List<_Row> _shownRows(DateTime now) {
     final tasks = _visibleTasks(now);
-    if (!data.groupByCategory) return [for (final t in tasks) _TaskRow(t)];
+    if (!_grouped) return [for (final t in tasks) _TaskRow(t)];
     final known = {for (final c in data.categories) c.id};
     String keyOf(Task t) => known.contains(t.categoryId) ? t.categoryId! : '';
     final rows = <_Row>[];
@@ -523,7 +570,7 @@ class HomePageState extends State<HomePage> {
     final next = [...rows]..removeAt(oldIndex);
     next.insert(newIndex, moved);
     String? category = moved.task.categoryId;
-    if (data.groupByCategory) {
+    if (_grouped) {
       final above = next.take(newIndex).whereType<_Header>().lastOrNull ?? next.whereType<_Header>().first;
       if (above.key != _quietKey) category = above.key.isEmpty ? null : above.key;
     }
@@ -611,7 +658,10 @@ class HomePageState extends State<HomePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => isComputer ? _desk(context) : _tasksView(context);
+
+  /// The task list with what is open beside it (or on its own on a narrow screen).
+  Widget _tasksView(BuildContext context) {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
@@ -621,6 +671,10 @@ class HomePageState extends State<HomePage> {
         return LayoutBuilder(builder: (context, box) {
           final wide = box.maxWidth >= _twoPaneWidth;
           _unfolded(wide);
+          _syncCursor();
+          // Item 124: room for the list, the open task and the side panel together.
+          _three = isComputer && box.maxWidth >= _threePaneWidth;
+          if (_three && open != null) return _threePanes(context, box.maxWidth, open);
           // Item 101 (1.11.2): with the Day plan in the side panel, tasks drag onto it.
           _planDrag = wide &&
               open == null &&
@@ -677,7 +731,9 @@ class HomePageState extends State<HomePage> {
               child: closed
                   ? const SizedBox.shrink()
                   : open == null
-                  ? SidePanel(store: store, onOpen: (t) => _select(t.id))
+                  ? SidePanel(
+                      key: isComputer ? _sideKey : null,
+                      store: store, onOpen: (t) => _select(t.id), onHide: isComputer ? () => store.setPanelClosed(true) : null)
                   : TaskPage(key: ValueKey(open.id), store: store, task: open, onClose: () => _select(null)),
             ),
           ]);
@@ -710,6 +766,617 @@ class HomePageState extends State<HomePage> {
     });
   }
 
+  // --- On a computer (item 124): the sidebar, three columns, the keyboard and the menu ---
+
+  /// From this window width the sidebar shows, and from this width beside it the list, the open
+  /// task and the side panel fit together, each at least [_leastPane] wide.
+  static const _sidebarFrom = 900.0, _threePaneWidth = 1000.0, _leastPane = 300.0;
+
+  /// The pages open beside the sidebar; the task list is the first.
+  final _inner = GlobalKey<NavigatorState>();
+  final _sideKey = GlobalKey();
+  final _list = GlobalKey<ScaffoldState>();
+  final _menuHost = GlobalKey<TaskMenuHostState>();
+  late final _keys = FocusScopeNode(debugLabel: 'Task Blocks keys');
+  final _viewNow = ValueNotifier(DeskView.tasks);
+  late final _observer = _ViewObserver((v) {
+    _viewNow.value = v;
+    store.setDeskView(v.name);
+  });
+
+  /// The window is wide enough for the sidebar, and it is showing.
+  bool _deskWide = false;
+  bool get _sidebarOn => _deskWide && !store.sidebarHidden;
+
+  /// There is room for three columns.
+  bool _three = false;
+
+  /// The shares of the width while a line between the three columns is dragged.
+  double? _dragList, _dragSide;
+
+  late final _do = TaskCommands(
+    store: store,
+    context: () => _pageContext,
+    onOpen: (t) {
+      if (_viewNow.value == DeskView.tasks) return openTask(t.id);
+      _open(context, TaskPage(store: store, task: t));
+    },
+    onDone: (deed) => _snack(deed.said, deed.undo),
+    onGone: _gone,
+    onUndoable: _undoable,
+  );
+
+  NavigatorState get _nav => _inner.currentState ?? Navigator.of(context);
+  BuildContext get _pageContext => _inner.currentContext ?? context;
+
+  void _backToTasks() {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _inner.currentState?.popUntil((r) => r.isFirst);
+  }
+
+  /// Opens one of the main views: beside the sidebar on a computer, in place of the view that was
+  /// open; on top of the list elsewhere.
+  void _openView(DeskView v, Widget page) {
+    if (_inner.currentState == null) return _open(context, page);
+    _backToTasks();
+    _nav.push(_ViewRoute(v, page));
+  }
+
+  /// A click on a view in the sidebar, or Ctrl and its number.
+  void _goTo(DeskView v) {
+    if (v != DeskView.tasks && _viewNow.value == v) {
+      _nav.popUntil((r) => r.settings.name == v.name || r.isFirst);
+      return;
+    }
+    switch (v) {
+      case DeskView.tasks:
+        _showOnly();
+      case DeskView.board:
+        openBoard();
+      case DeskView.matrix:
+        openMatrix();
+      case DeskView.gantt:
+        openGantt();
+      case DeskView.calendar:
+        openCalendar(null);
+      case DeskView.dayPlan:
+        openDayPlan();
+      case DeskView.stats:
+        openStats();
+    }
+  }
+
+  /// The task list with just a category ('' = no category) or a smart list, or everything.
+  void _showOnly({String? category, SmartList? list}) {
+    _backToTasks();
+    setState(() {
+      _category = category;
+      _picked.clear();
+    });
+    if (store.activeSmartList?.id != list?.id) store.setSmartList(list?.id);
+    if (list?.opens == 'board') openBoard();
+    if (list?.opens == 'matrix') openMatrix();
+  }
+
+  /// Opens the view that was open when the app was closed (once the settings are loaded).
+  void restoreView() {
+    final v = DeskView.byName(store.deskView);
+    if (!isComputer || v == null || v == DeskView.tasks || !DeskView.shown.contains(v)) return;
+    if (_selectedId == null && _viewNow.value == DeskView.tasks) _goTo(v);
+  }
+
+  Widget _desk(BuildContext context) => FocusScope(
+        node: _keys,
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: TaskMenuHost(
+          key: _menuHost,
+          commands: _do,
+          // Here too: the menu's own keys would take the arrows first.
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: _onKey,
+            child: ListenableBuilder(
+            listenable: Listenable.merge([store, _viewNow]),
+            builder: (context, pages) => LayoutBuilder(builder: (context, box) {
+              _deskWide = box.maxWidth >= _sidebarFrom;
+              final media = MediaQuery.of(context);
+              final width = box.maxWidth - (_sidebarOn ? DeskSidebar.width + 1 : 0);
+              return Row(children: [
+                if (_sidebarOn) ...[
+                  SizedBox(
+                    width: DeskSidebar.width,
+                    child: DeskSidebar(
+                      store: store,
+                      view: _viewNow.value,
+                      category: _category,
+                      onView: _goTo,
+                      onCategory: (id) => _showOnly(category: id),
+                      onList: (l) => _showOnly(list: l),
+                      onFind: openCommandBox,
+                      onSettings: _openSettings,
+                      onHide: () => store.setSidebarHidden(true),
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                ],
+                // The pages lay themselves out for the room they have, not for the whole window.
+                Expanded(
+                  child: MediaQuery(
+                    data: media.copyWith(size: Size(width, media.size.height)),
+                    // Notes at the bottom then show once, not in the list and the open task both.
+                    child: Scaffold(resizeToAvoidBottomInset: false, body: pages),
+                  ),
+                ),
+              ]);
+            }),
+            child: Navigator(
+              key: _inner,
+              observers: [_observer],
+              pages: [
+                MaterialPage<void>(
+                  key: const ValueKey('tasks'),
+                  name: DeskView.tasks.name,
+                  child: Builder(builder: _tasksView),
+                ),
+              ],
+              onDidRemovePage: (_) {},
+            ),
+          ),
+          ),
+        ),
+      );
+
+  void _openSettings() {
+    _backToTasks();
+    _open(context, SettingsPage(store: store));
+  }
+
+  /// The list, the open task and the side panel side by side, with a line to drag between each.
+  Widget _threePanes(BuildContext context, double width, Task open) {
+    final closed = store.panelClosed && _dragSide == null;
+    final least = _leastPane / width;
+    final usual = _dragSide ??
+        max(store.deskPanelShare ?? AppStore.deskPanelUsual, store.panelView == PanelView.matrix ? 0.38 : 0.0);
+    final side = closed ? 0.0 : usual.clamp(_dragSide == null ? least : 0.0, 1 - 2 * least).toDouble();
+    final room = 1 - least - (closed ? 0 : max(side, least));
+    final share = (_dragList ?? store.deskListShare ?? AppStore.deskListUsual + (closed ? 0.1 : 0)).clamp(least, room).toDouble();
+    final listWidth = width * share - _PaneDivider.width / 2;
+    _planDrag = !closed && store.panelView == PanelView.dayPlan && store.shownPanelViews.contains(PanelView.dayPlan);
+    return Row(children: [
+      SizedBox(width: listWidth, child: _listScaffold(context, true, listWidth)),
+      _PaneDivider(
+        label: 'Drag to resize the task list',
+        onDrag: (dx) => setState(() => _dragList = (_dragList ?? share) + dx / width),
+        onEnd: () {
+          final raw = _dragList ?? share;
+          _dragList = null;
+          store.setDeskShares(list: raw.clamp(least, room).toDouble(), panel: store.deskPanelShare);
+        },
+        onReset: () => store.setDeskShares(list: null, panel: store.deskPanelShare),
+      ),
+      Expanded(
+        child: Column(children: [
+          Container(
+            height: 6,
+            color: data.isLocked(open)
+                ? lockedColor
+                : ageColor(open, data.hoursToRed, byDue: data.colourByDue, now: DateTime.now()),
+          ),
+          Expanded(child: TaskPage(key: ValueKey(open.id), store: store, task: open, onClose: () => _select(null))),
+        ]),
+      ),
+      _PaneDivider(
+        closed: closed,
+        onDrag: (dx) => setState(() => _dragSide = max(0.0, (_dragSide ?? side) - dx / width)),
+        onEnd: () {
+          final raw = _dragSide ?? side;
+          setState(() => _dragSide = null);
+          if (raw < _closeBelow) return store.setPanelClosed(true);
+          store.panelClosed = false;
+          store.setDeskShares(list: store.deskListShare, panel: max(raw, least));
+        },
+        onReset: () => closed
+            ? store.setPanelClosed(false)
+            : store.setDeskShares(list: store.deskListShare, panel: null),
+      ),
+      if (!closed)
+        SizedBox(
+          width: max(0, width * side - _PaneDivider.width / 2),
+          child: SidePanel(
+              key: _sideKey, store: store, onOpen: (t) => _select(t.id), onHide: () => store.setPanelClosed(true)),
+        ),
+    ]);
+  }
+
+  /// The tasks in the list from top to bottom, without the ones under folded headings.
+  List<Task> _rowTasks() => [
+        for (final r in _rows(DateTime.now()))
+          if (r is _TaskRow) r.task,
+      ];
+
+  bool get _several => _picked.length > 1;
+
+  /// What the keys and the menu act on: the tasks picked, or the one with the ring.
+  List<Task> get _targets => [
+        for (final t in _rowTasks())
+          if (_several ? _picked.contains(t.id) : t.id == _cursor) t,
+      ];
+
+  void _moveCursorTo(String id) {
+    final at = _rowTasks().indexWhere((t) => t.id == id);
+    if (at < 0) return;
+    _cursor = id;
+    _cursorAt = at;
+    if (!_picked.contains(id)) _picked.clear();
+  }
+
+  /// Keeps the ring on a task that is still in the list: the one now in its place when it has
+  /// gone (ticked off, deleted, or hidden by a filter).
+  void _syncCursor() {
+    if (!isComputer || _cursor == null) return;
+    if (_category case final c? when c.isNotEmpty && data.category(c) == null) _category = null;
+    final rows = _rowTasks();
+    _picked.retainAll({for (final t in rows) t.id});
+    final at = rows.indexWhere((t) => t.id == _cursor);
+    if (at >= 0) {
+      _cursorAt = at;
+    } else {
+      _cursor = rows.isEmpty ? null : rows[_cursorAt.clamp(0, rows.length - 1)].id;
+    }
+  }
+
+  /// These tasks have just left the list: when one was open, the next one opens in its place.
+  void _gone(List<Task> tasks) {
+    if (!tasks.any((t) => t.id == _selectedId)) return;
+    setState(() {
+      _syncCursor();
+      _selectedId = _three && _viewNow.value == DeskView.tasks ? _cursor : null;
+    });
+  }
+
+  /// A click on a task: with three columns it opens beside the list, otherwise it unfolds. With
+  /// Ctrl it joins the tasks picked, with Shift so do all from the ringed one.
+  void _click(Task t) {
+    setState(() {
+      final rows = _rowTasks();
+      final from = rows.indexWhere((r) => r.id == _cursor), to = rows.indexWhere((r) => r.id == t.id);
+      if (HardwareKeyboard.instance.isShiftPressed && from >= 0 && to >= 0) {
+        _picked
+          ..clear()
+          ..addAll([for (final r in rows.sublist(min(from, to), max(from, to) + 1)) r.id]);
+        return;
+      }
+      if (commandHeld) {
+        if (_picked.isEmpty && _cursor != null) _picked.add(_cursor!);
+        _picked.contains(t.id) ? _picked.remove(t.id) : _picked.add(t.id);
+        final left = _picked.contains(t.id) ? t.id : _picked.firstOrNull;
+        if (left != null) {
+          _cursor = left;
+          _cursorAt = rows.indexWhere((r) => r.id == left);
+        }
+        if (!_several) _picked.clear();
+        return;
+      }
+      _picked.clear();
+      _moveCursorTo(t.id);
+      if (_three) {
+        _selectedId = t.id;
+      } else {
+        _expanded.contains(t.id) ? _expanded.remove(t.id) : _expanded.add(t.id);
+      }
+    });
+  }
+
+  void _openMenu(Task t, Offset at) {
+    // A right-click on one of the tasks picked is for all of them; on another, just for that one.
+    if (!(_several && _picked.contains(t.id))) {
+      setState(() {
+        _picked.clear();
+        _moveCursorTo(t.id);
+      });
+    }
+    _menuHost.currentState?.open(_several ? _targets : [t], at);
+  }
+
+  void _step(int by) {
+    final rows = _rowTasks();
+    if (rows.isEmpty) return;
+    final at = rows.indexWhere((t) => t.id == _cursor);
+    final next = at < 0 ? (by > 0 ? 0 : rows.length - 1) : (at + by).clamp(0, rows.length - 1);
+    setState(() {
+      _picked.clear();
+      _cursor = rows[next].id;
+      _cursorAt = next;
+      // The open task goes along.
+      if (_three && _selectedId != null) _selectedId = _cursor;
+    });
+  }
+
+  /// The last change made from the list, the menu or the keyboard, for Ctrl Z.
+  (String, VoidCallback)? _undo;
+
+  void _undoable(String said, VoidCallback undo) => _undo = (said, undo);
+
+  void _undoLast() {
+    final last = _undo;
+    _undo = null;
+    last?.$2();
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(last == null ? 'Nothing to undo' : 'Undone: ${last.$1}')));
+  }
+
+  /// Whether a text box has the keyboard.
+  static bool get _typing {
+    final at = FocusManager.instance.primaryFocus?.context;
+    return at != null && (at.widget is EditableText || at.findAncestorWidgetOfExactType<EditableText>() != null);
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final once = e is KeyDownEvent;
+    final keyboard = HardwareKeyboard.instance;
+    final key = e.logicalKey;
+    if (key == LogicalKeyboardKey.f1) {
+      if (once) openShortcuts();
+      return KeyEventResult.handled;
+    }
+    // Ctrl with Alt is AltGr, which types letters on some keyboards.
+    if (commandHeld) {
+      if (keyboard.isAltPressed || keyboard.isShiftPressed || !once) return KeyEventResult.ignored;
+      final digit = key.keyId - LogicalKeyboardKey.digit1.keyId;
+      final VoidCallback? run = switch (key) {
+        LogicalKeyboardKey.keyN => focusAdd,
+        LogicalKeyboardKey.keyK => openCommandBox,
+        LogicalKeyboardKey.keyF => _find,
+        LogicalKeyboardKey.keyB => toggleSidebar,
+        // In a text box Ctrl Z undoes the typing.
+        LogicalKeyboardKey.keyZ when !_typing => _undoLast,
+        _ when digit >= 0 && digit < DeskView.shown.length => () => _goTo(DeskView.shown[digit]),
+        _ => null,
+      };
+      if (run == null) return KeyEventResult.ignored;
+      _menuHost.currentState?.close();
+      run();
+      return KeyEventResult.handled;
+    }
+    if (keyboard.isAltPressed || keyboard.isShiftPressed || keyboard.isMetaPressed || keyboard.isControlPressed) {
+      return KeyEventResult.ignored;
+    }
+    final menu = _menuHost.currentState;
+    if (menu != null && menu.isOpen) {
+      if (key == LogicalKeyboardKey.escape) {
+        menu.close();
+        return KeyEventResult.handled;
+      }
+      if (!once || _picksInMenu(key) || !_taskKey(key, menu.tasks)) return KeyEventResult.ignored;
+      menu.close();
+      return KeyEventResult.handled;
+    }
+    // A page, a sheet or a menu is open over the list.
+    if (_nav.canPop()) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.escape) {
+      if (_searchFocus.hasFocus) {
+        _closeSearch();
+      } else if (_typing) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      } else if (_picked.isNotEmpty) {
+        setState(_picked.clear);
+      } else if (_searching) {
+        _closeSearch();
+      } else if (_selectedId != null) {
+        _select(null);
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    }
+    // Keys on their own are for the list, so not while typing or with a button picked by Tab.
+    if (FocusManager.instance.primaryFocus is! FocusScopeNode || store.simpleView) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
+      _step(key == LogicalKeyboardKey.arrowDown ? 1 : -1);
+      return KeyEventResult.handled;
+    }
+    return once && _taskKey(key, _targets) ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  /// Keys that work the menu itself while it is open.
+  static bool _picksInMenu(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.space;
+
+  /// The keys that do something to [tasks]. False when [key] isn't one of them.
+  bool _taskKey(LogicalKeyboardKey key, List<Task> tasks) {
+    if (tasks.isEmpty) return false;
+    final one = tasks.length == 1 ? tasks.single : null;
+    switch (key) {
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when one != null:
+        _do.onOpen(one);
+      case LogicalKeyboardKey.space:
+        _do.tickOff(tasks);
+      case LogicalKeyboardKey.keyD:
+        _do.pickDue(tasks);
+      case LogicalKeyboardKey.keyP when one != null:
+        _do.plan(one);
+      case LogicalKeyboardKey.keyW:
+        _do.worked(tasks);
+      case LogicalKeyboardKey.keyF when one != null:
+        _do.focus(one);
+      case LogicalKeyboardKey.keyS:
+        _do.star(tasks);
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace:
+        _do.delete(tasks);
+      case LogicalKeyboardKey.contextMenu:
+        final at = _ringContext;
+        final box = at != null && at.mounted ? at.findRenderObject() as RenderBox? : null;
+        if (box == null || !box.hasSize) return false;
+        _menuHost.currentState?.open(tasks, box.localToGlobal(Offset(48, box.size.height)), byKey: true);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  /// The block with the ring, so the Menu key can open the menu beside it.
+  BuildContext? _ringContext;
+
+  /// Ctrl B: the sidebar, or the ☰ menu in a window too narrow for it.
+  void toggleSidebar() {
+    if (_deskWide) return store.setSidebarHidden(!store.sidebarHidden);
+    final list = _list.currentState;
+    if (list != null && list.hasDrawer && !_nav.canPop()) list.isDrawerOpen ? list.closeDrawer() : list.openDrawer();
+  }
+
+  /// Ctrl F: the search box over the list, or the page that searches everything from other views.
+  void _find() {
+    if (_nav.canPop()) {
+      _open(context, SearchPage(store: store));
+      return;
+    }
+    if (store.simpleView) store.setSimpleView(false);
+    setState(() => _searching = true);
+    _searchFocus.requestFocus();
+  }
+
+  Future<void> openShortcuts() => showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'Close',
+        barrierColor: const Color(0x550F1E1B),
+        transitionDuration: const Duration(milliseconds: 120),
+        pageBuilder: (_, _, _) => const ShortcutsSheet(),
+      );
+
+  /// Ctrl K: find a task, add one, or do something.
+  Future<void> openCommandBox() => showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'Close',
+        barrierColor: const Color(0x6B0F1E1B),
+        transitionDuration: const Duration(milliseconds: 100),
+        pageBuilder: (_, _, _) => CommandBox(
+          store: store,
+          first: _targets.isEmpty ? _rowTasks() : {..._targets, ..._rowTasks()}.toList(),
+          onOpen: (t) => openTask(t.id),
+          onAdd: _addTyped,
+          onSearch: (text) => _open(context, SearchPage(store: store, initialQuery: text)),
+          actions: _boxActions,
+          places: _boxPlaces(),
+        ),
+      );
+
+  List<Command> _boxActions(Task? t) => [
+        if (t != null && t.closedAt == null)
+          Command(Icons.timer_outlined, 'Start the focus timer on ${t.title}', () => _do.focus(t), hint: 'F'),
+        if (data.helperOn(Helper.planMyDay))
+          Command(Icons.view_day_outlined, 'Plan my day', () => openDayPlan(null, true)),
+        if (data.helperOn(Helper.projectTemplates))
+          Command(Icons.add, 'New task from template', openNewFromTemplate),
+        if (data.helperOn(Helper.wrapUp)) Command(Icons.nights_stay_outlined, 'Wrap up the day', openWrapUp),
+        if (t != null && t.closedAt == null && !data.isLocked(t))
+          Command(Icons.check_box_outlined, 'Tick off ${t.title}', () => _do.tickOff([t]), hint: 'Space'),
+        if (data.helperOn(Helper.whatNow))
+          Command(Icons.my_location_outlined, 'What should I do now?', openWhatNow, words: 'next suggest'),
+        if (data.helperOn(Helper.weeklyReview)) Command(Icons.event_repeat, 'Weekly review', openWeeklyReview),
+        for (final m in data.modes)
+          if (m.id != modeNow.mode?.id)
+            Command(modeIcon(m.icon), 'Switch to ${m.name} mode', () => _switchMode(m.id), words: 'focus change'),
+        if (modeNow.mode != null)
+          Command(modeIcon('all'), 'Switch to Everything', () => _switchMode(everythingId), words: 'focus mode change'),
+        Command(Icons.content_paste, 'Paste a list', _pasteList, words: 'several tasks'),
+        Command(data.groupByCategory ? Icons.list : Icons.folder_outlined,
+            data.groupByCategory ? 'Show as one list' : 'Group by category', store.toggleGroupByCategory),
+        Command(Icons.view_sidebar_outlined, store.sidebarHidden ? 'Show the sidebar' : 'Hide the sidebar', toggleSidebar,
+            hint: keyHint('B')),
+        Command(Icons.keyboard_outlined, 'Keyboard shortcuts', openShortcuts, hint: 'F1', words: 'keys help'),
+        if (store.dropbox != null) Command(Icons.sync, 'Sync with Dropbox now', store.sync),
+        Command(Icons.upload_file_outlined, 'Import from CSV', () => importCsv(context, store)),
+        Command(Icons.download_outlined, 'Export to CSV', () => exportCsv(context, store)),
+        Command(Icons.download_outlined, 'Export for analysis', () => exportMl(context, store), words: 'ml data csv'),
+      ];
+
+  List<Command> _boxPlaces() => [
+        for (final (i, v) in DeskView.shown.indexed) Command(v.icon, v.label, () => _goTo(v), hint: keyHint('${i + 1}')),
+        if (modeNow.toolOn(ModeTool.habits)) Command(Icons.repeat_on_outlined, 'Habits', openHabits),
+        if (modeNow.toolOn(ModeTool.achievements)) Command(Icons.emoji_events_outlined, 'Achievements', openAchievements),
+        Command(Icons.archive_outlined, 'Archive', openArchive, words: 'done finished'),
+        if (modeNow.toolOn(ModeTool.starred))
+          Command(Icons.star_outline, 'Starred emails', () => _open(context, StarredPage(store: store)), words: 'gmail'),
+        Command(Icons.timer_outlined, 'Focus timer', openFocusTimer, words: 'pomodoro'),
+        Command(Icons.settings_outlined, 'Settings', _openSettings, words: 'options preferences'),
+        for (final c in data.categories)
+          Command(Icons.folder_outlined, c.name, () => _showOnly(category: c.id), detail: 'Category'),
+        if (data.helperOn(Helper.smartLists))
+          for (final l in data.smartLists)
+            Command(Icons.playlist_add_check, l.name, () => _showOnly(list: l), detail: 'My list'),
+      ];
+
+  void _switchMode(String id) =>
+      store.chooseMode(id, until: nextScheduleChange(data.modeSchedule, DateTime.now()));
+
+  /// Adds a task typed in the command box, reading dates, #categories and the rest as the add box does.
+  void _addTyped(String text) {
+    final here = _newCategory;
+    final p = parseInput(text, data, DateTime.now(), classify: here == null);
+    final t = store.addTask(p.title,
+        due: p.due,
+        categoryId: p.categoryId ?? here ?? modeCategory(data),
+        box: p.box,
+        board: p.board,
+        gantt: p.gantt,
+        star: p.star,
+        plan: p.plan,
+        tags: p.tags);
+    setState(() => _moveCursorTo(t.id));
+    _snack('Added "${t.title}"', () => store.delete(store.data.task(t.id) ?? t));
+  }
+
+  /// The category picked in the sidebar, which new tasks go in.
+  String? get _newCategory => (_category ?? '').isEmpty ? null : _category;
+
+  /// The heading over the list beside the sidebar: what it shows, and how many.
+  Widget _listTitle(DateTime now) {
+    final list = store.activeSmartList;
+    final name = _category != null
+        ? data.category(_category)?.name ?? 'No category'
+        : list != null
+            ? '${list.emoji} ${list.name}'
+            : modeNow.peek
+                ? 'Tasks (peek)'
+                : 'Tasks';
+    final tasks = _visibleTasks(now);
+    final late = tasks.where((t) => passesFilter(t, QuickFilter.overdue, now)).length;
+    return Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+      Flexible(child: Text(name, overflow: TextOverflow.ellipsis, softWrap: false)),
+      const SizedBox(width: 10),
+      Flexible(
+        child: Text('${tasks.length} open${late > 0 ? ', $late overdue' : ''}',
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ),
+    ]);
+  }
+
+  /// Shown over the list while several tasks are picked.
+  Widget _severalBar() => Container(
+        margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+        padding: const EdgeInsets.only(left: 12),
+        decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(8)),
+        child: Row(children: [
+          Expanded(child: Text('${_picked.length} tasks selected', overflow: TextOverflow.ellipsis)),
+          Builder(
+            builder: (c) => TextButton(
+              onPressed: () => _menuHost.currentState
+                  ?.open(_targets, (c.findRenderObject()! as RenderBox).localToGlobal(const Offset(0, 40))),
+              child: const Text('Change them'),
+            ),
+          ),
+          TextButton(onPressed: () => setState(_picked.clear), child: const Text('Clear')),
+        ]),
+      );
+
   Widget _listScaffold(BuildContext context, bool wide, double width) {
     final now = DateTime.now();
     final rows = _rows(now);
@@ -736,7 +1403,9 @@ class HomePageState extends State<HomePage> {
     // don't fit beside the title move into the ⋮ menu.
     bool want(String icon, ModeTool tool) =>
         modeNow.mode != null && !modeNow.peek ? modeNow.mode!.toolOn(tool) : store.topIconShown(icon);
-    final candidates = <(String, ModeTool)>[
+    // Item 124: beside the sidebar the views need no icons of their own.
+    final desk = isComputer && _sidebarOn;
+    final candidates = desk ? const <(String, ModeTool)>[] : <(String, ModeTool)>[
       if (data.boardTasks.isNotEmpty && want(TopIcon.board, ModeTool.board)) (TopIcon.board, ModeTool.board),
       if (data.matrixTasks.isNotEmpty && want(TopIcon.matrix, ModeTool.matrix)) (TopIcon.matrix, ModeTool.matrix),
       if (data.ganttTasks.isNotEmpty && want(TopIcon.gantt, ModeTool.gantt)) (TopIcon.gantt, ModeTool.gantt),
@@ -749,7 +1418,7 @@ class HomePageState extends State<HomePage> {
     final showBoardIcon = icons.contains(TopIcon.board);
     final showMatrixIcon = icons.contains(TopIcon.matrix);
     final showGanttIcon = icons.contains(TopIcon.gantt);
-    bool tool(ModeTool t) => modeNow.toolOn(t);
+    bool tool(ModeTool t) => modeNow.toolOn(t) && !(desk && DeskView.values.any((v) => v.tool == t));
     final shownTasks = [for (final r in rows) if (r is _TaskRow) r.task];
     final estimate = describeEstimates(shownTasks);
     final breaking = _breaking(now);
@@ -758,7 +1427,8 @@ class HomePageState extends State<HomePage> {
         : 0;
     final listsOn = data.helperOn(Helper.smartLists);
     return Scaffold(
-      drawer: listsOn && !_searching
+      key: _list,
+      drawer: listsOn && !_searching && !_deskWide
           ? SmartListDrawer(
               store: store,
               onOpenBoard: openBoard,
@@ -770,7 +1440,13 @@ class HomePageState extends State<HomePage> {
       appBar: AppBar(
         leading: _searching
             ? IconButton(tooltip: 'Close search', icon: const Icon(Icons.arrow_back), onPressed: _closeSearch)
-            : null,
+            : isComputer && _deskWide && store.sidebarHidden
+                ? IconButton(
+                    tooltip: 'Show the sidebar (${keyHint('B')})',
+                    icon: const Icon(Icons.menu),
+                    onPressed: () => store.setSidebarHidden(false),
+                  )
+                : null,
         title: _searching
             ? TextField(
                 controller: _search,
@@ -779,11 +1455,13 @@ class HomePageState extends State<HomePage> {
                 decoration: const InputDecoration(hintText: 'Search tasks, notes and steps', border: InputBorder.none),
                 onChanged: (_) => setState(() {}),
               )
-            : ModeTitle(store: store),
+            : desk
+                ? _listTitle(now)
+                : ModeTitle(store: store),
         actions: [
           if (nowOn && !_searching)
             IconButton(tooltip: 'What should I do now?', icon: const Icon(Icons.my_location_outlined), onPressed: openWhatNow),
-          if (simpleOn && !_searching)
+          if (simpleOn && !_searching && (!desk || simple))
             IconButton(
               tooltip: simple ? 'Back to the full list' : 'Simple view',
               isSelected: simple,
@@ -837,12 +1515,14 @@ class HomePageState extends State<HomePage> {
               'achievements' => openAchievements(),
               'habits' => openHabits(),
               'board' => openBoard(),
-              'matrix' => _open(context, MatrixPage(store: store)),
+              'matrix' => openMatrix(),
               'gantt' => openGantt(),
               'search' => _open(context, SearchPage(store: store)),
               'events' => _open(context, EventsPage(store: store)),
               'starred' => _open(context, StarredPage(store: store)),
               'mode' => showModeSheet(context, store),
+              'simple' => store.setSimpleView(true),
+              'keys' => openShortcuts(),
               'focus' => focusNow == null ? pickFocusTask(context, store) : openFocus(context, store),
               'paste' => _pasteList(),
               'photo' => importPhoto(context, store),
@@ -857,6 +1537,7 @@ class HomePageState extends State<HomePage> {
               PopupMenuItem(
                   value: 'group',
                   child: Text(data.groupByCategory ? 'Show as one list' : 'Group by category')),
+              if (desk && simpleOn && !simple) const PopupMenuItem(value: 'simple', child: Text('Simple view')),
               PopupMenuItem(
                 value: 'archive',
                 child: Text(data.archived.isEmpty ? 'Archive' : 'Archive (${data.archived.length})'),
@@ -877,7 +1558,7 @@ class HomePageState extends State<HomePage> {
               const PopupMenuItem(value: 'search', child: Text('Search everything')),
               if (Native.supported && tool(ModeTool.events)) const PopupMenuItem(value: 'events', child: Text('Upcoming events')),
               if (tool(ModeTool.starred)) const PopupMenuItem(value: 'starred', child: Text('Starred emails')),
-              const PopupMenuItem(value: 'mode', child: Text('Change mode')),
+              if (!desk) const PopupMenuItem(value: 'mode', child: Text('Change mode')),
               const PopupMenuItem(value: 'focus', child: Text('Focus timer')),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'paste', child: Text('Paste a list')),
@@ -888,6 +1569,7 @@ class HomePageState extends State<HomePage> {
               const PopupMenuDivider(),
               if (store.dropbox != null)
                 const PopupMenuItem(value: 'sync', child: Text('Sync with Dropbox now')),
+              if (isComputer) const PopupMenuItem(value: 'keys', child: Text('Keyboard shortcuts (F1)')),
               const PopupMenuItem(value: 'settings', child: Text('Settings')),
             ],
           ),
@@ -972,8 +1654,9 @@ class HomePageState extends State<HomePage> {
               ),
             ],
           ),
-        if ((data.showQuickFilters || store.liveTagFilter.isNotEmpty || store.tagKeysInUse.isNotEmpty || listsOn) && !_searching)
+        if ((data.showQuickFilters || _category != null || store.liveTagFilter.isNotEmpty || store.tagKeysInUse.isNotEmpty || listsOn) && !_searching)
           _filterChips(),
+        if (_several && !simple) _severalBar(),
         if (data.habits.isNotEmpty && !_searching && !simple && modeNow.toolOn(ModeTool.habits)) _habitsLine(now),
         if (breaking.isNotEmpty && !simple) _stillNeedsYou(breaking, now),
         if (estimate != null && !simple)
@@ -1014,7 +1697,7 @@ class HomePageState extends State<HomePage> {
                   },
                 ),
         ),
-        if (!simple) _AddBar(key: _addBar, store: store),
+        if (!simple) _AddBar(key: _addBar, store: store, category: _newCategory),
       ]),
     );
   }
@@ -1073,18 +1756,66 @@ class HomePageState extends State<HomePage> {
   }
 
   /// All / Today / Next 7 days / ... above the list.
-  Widget _filterChips() => SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          children: [
+  Widget _filterChips() {
+    final chips = _chips();
+    // Item 124: a mouse can't swipe a row sideways, so on a computer the chips wrap instead.
+    if (isComputer) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(padding: const EdgeInsets.fromLTRB(8, 4, 2, 4), child: Wrap(runSpacing: 6, children: chips)),
+      );
+    }
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        children: chips,
+      ),
+    );
+  }
+
+  /// Item 124: the chips a computer shows straight away; the rest are under More, so that they take
+  /// a line or two of a narrow column rather than four.
+  static const _firstChips = [QuickFilter.all, QuickFilter.today, QuickFilter.week, QuickFilter.overdue];
+
+  Widget _moreChips() => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: PopupMenuButton<QuickFilter>(
+          tooltip: 'More ways to filter the list',
+          onSelected: store.setQuickFilter,
+          itemBuilder: (_) => [
+            for (final f in QuickFilter.values)
+              if (!_firstChips.contains(f)) PopupMenuItem(value: f, height: 36, child: Text(f.label)),
+          ],
+          child: const Chip(
+            label: Row(mainAxisSize: MainAxisSize.min, children: [Text('More'), Icon(Icons.arrow_drop_down, size: 18)]),
+            visualDensity: VisualDensity.compact,
+          ),
+        ),
+      );
+
+  List<Widget> _chips() => [
+            // Item 124: the category picked in the sidebar.
+            if (_category case final c?)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: InputChip(
+                  label: Text(data.category(c)?.name ?? 'No category'),
+                  selected: true,
+                  showCheckmark: false,
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Only this category',
+                  onDeleted: () => setState(() => _category = null),
+                ),
+              ),
             // Item 114 (11): the smart list in use, and saving the chips as a new one.
             SmartListChip(store: store),
             // Item 107.
             TagFilterChip(store: store),
             if (data.showQuickFilters)
             for (final f in QuickFilter.values)
+              if (!isComputer || _firstChips.contains(f) || store.quickFilter == f)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
@@ -1094,6 +1825,7 @@ class HomePageState extends State<HomePage> {
                   onSelected: (_) => store.setQuickFilter(f),
                 ),
               ),
+            if (data.showQuickFilters && isComputer) _moreChips(),
             if (data.helperOn(Helper.smartLists) &&
                 store.activeSmartList == null &&
                 (_filter != QuickFilter.all || store.liveTagFilter.isNotEmpty))
@@ -1106,9 +1838,7 @@ class HomePageState extends State<HomePage> {
                   onPressed: () => editSmartList(context, store, smartListFromChips(store, _filter)),
                 ),
               ),
-          ],
-        ),
-      );
+          ];
 
   Widget _taskRow(Task t, int i, DateTime now) {
     final waitingFor = data.isLocked(t) ? data.task(t.afterTaskId)?.title : null;
@@ -1146,6 +1876,22 @@ class HomePageState extends State<HomePage> {
   }
 
   Widget _block(Task t, int i, DateTime now, String? waitingFor, bool drag) {
+    if (!isComputer) return _swipeBlock(t, i, now, waitingFor, drag);
+    final ring = _cursor == t.id;
+    return TaskMenuArea(
+      task: t,
+      onOpenMenu: (at) => _openMenu(t, at),
+      child: InView(
+        now: ring,
+        child: Builder(builder: (context) {
+          if (ring) _ringContext = context;
+          return _swipeBlock(t, i, now, waitingFor, drag);
+        }),
+      ),
+    );
+  }
+
+  Widget _swipeBlock(Task t, int i, DateTime now, String? waitingFor, bool drag) {
     return Dismissible(
         key: ValueKey('swipe-${t.id}'),
         direction: waitingFor == null ? DismissDirection.horizontal : DismissDirection.endToStart,
@@ -1161,9 +1907,12 @@ class HomePageState extends State<HomePage> {
               : ageColor(t, data.hoursToRed, byDue: data.colourByDue, now: now),
           lockedBy: waitingFor,
           categoryName: data.category(t.categoryId)?.name,
-          selected: _selectedId == t.id,
+          selected: !isComputer && _selectedId == t.id,
+          ring: isComputer && (_several ? _picked.contains(t.id) : _cursor == t.id),
           expanded: _expanded.contains(t.id),
-          onTap: () => setState(() => _expanded.contains(t.id) ? _expanded.remove(t.id) : _expanded.add(t.id)),
+          onTap: () => isComputer
+              ? _click(t)
+              : setState(() => _expanded.contains(t.id) ? _expanded.remove(t.id) : _expanded.add(t.id)),
           onOpen: () => _select(t.id),
           onCheck: () => _complete(t),
           onStep: (s) => _toggleStep(t, s),
@@ -1174,7 +1923,7 @@ class HomePageState extends State<HomePage> {
           onBoard: t.kanban ? () => openBoard(stageId: t.stageId) : null,
           onPlan: () => showPlanTimeSheet(context, store, t),
           data: data,
-          showCategory: !data.groupByCategory,
+          showCategory: !_grouped,
           trailing: drag
               ? ReorderableDragStartListener(
                   index: i,
@@ -1226,8 +1975,9 @@ class HomePageState extends State<HomePage> {
             ]),
           ),
           for (final (t, why) in shown)
-            KeyedSubtree(
+            TaskMenuArea(
               key: ValueKey('b-${t.id}'),
+              task: t,
               child: TaskBlock(
                 task: t,
                 color: ageColor(t, data.hoursToRed, byDue: data.colourByDue, now: now),
@@ -1303,13 +2053,71 @@ class HomePageState extends State<HomePage> {
   }
 }
 
+/// Item 102: the category the focus mode puts new tasks in, when it names one that exists.
+String? modeCategory(AppData data) {
+  final id = modeNow.mode?.newCategory;
+  return id == null || id.isEmpty || data.category(id) == null ? null : id;
+}
+
+/// Item 124: a main view opened beside the sidebar. It appears at once, without sliding in.
+class _ViewRoute extends PageRouteBuilder<void> {
+  _ViewRoute(DeskView view, Widget page)
+      : super(
+          settings: RouteSettings(name: view.name),
+          pageBuilder: (_, _, _) => page,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+        );
+}
+
+/// Item 124: tells the sidebar which view is open: the last one under whatever is on top of it.
+class _ViewObserver extends NavigatorObserver {
+  _ViewObserver(this.onView);
+
+  final ValueChanged<DeskView> onView;
+  final _open = <Route<dynamic>>[];
+  DeskView _last = DeskView.tasks;
+
+  void _tell() {
+    final v = _open.reversed.map((r) => DeskView.byName(r.settings.name)).nonNulls.firstOrNull ?? DeskView.tasks;
+    if (v == _last) return;
+    _last = v;
+    onView(v);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _open.add(route);
+    _tell();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _open.remove(route);
+    _tell();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => didPop(route, previousRoute);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _open.remove(oldRoute);
+    if (newRoute != null) _open.add(newRoute);
+    _tell();
+  }
+}
+
 /// The box at the bottom for typing a new task. Its own widget so each keystroke only
 /// redraws this bar, not the whole list. Shows chips for the date and category it reads
 /// out of the words; tap ✕ on a chip to ignore that.
 class _AddBar extends StatefulWidget {
-  const _AddBar({super.key, required this.store});
+  const _AddBar({super.key, required this.store, this.category});
 
   final AppStore store;
+
+  /// Item 124: the category picked in the sidebar, which new tasks go in.
+  final String? category;
 
   @override
   State<_AddBar> createState() => _AddBarState();
@@ -1369,17 +2177,15 @@ class _AddBarState extends State<_AddBar> {
     _focus.requestFocus();
   }
 
-  /// Item 102: the category the mode puts new tasks in, when it names one that exists.
-  String? get _modeCategory {
-    final id = modeNow.mode?.newCategory;
-    return id == null || id.isEmpty || data.category(id) == null ? null : id;
-  }
+  /// Item 102: the category the mode puts new tasks in, or the one picked in the sidebar.
+  String? get _modeCategory => widget.category ?? modeCategory(data);
 
   /// Item 107: "#words" whose tag chip was ✕'d, so they stay in the name.
   final Set<String> _keepTags = {};
 
   ParsedInput get _parsed =>
-      parseInput(_input.text, data, DateTime.now(), classify: _forcedCategory == null, keepTags: _keepTags);
+      parseInput(_input.text, data, DateTime.now(),
+          classify: _forcedCategory == null && widget.category == null, keepTags: _keepTags);
 
   void _add() {
     final text = _input.text.trim();
@@ -1522,10 +2328,19 @@ class _AddBarState extends State<_AddBar> {
                 maxLines: 3,
                 keyboardType: TextInputType.text,
                 textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'Add a task… (e.g. "Call bank tomorrow 5pm #home")',
-                  border: OutlineInputBorder(),
+                  hintMaxLines: isComputer ? 1 : null,
+                  border: const OutlineInputBorder(),
                   isDense: true,
+                  // Item 124: the key that puts the cursor here.
+                  suffixIconConstraints: const BoxConstraints(),
+                  suffixIcon: isComputer && _input.text.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(keyHint('N'), style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
+                        )
+                      : null,
                 ),
                 onSubmitted: (_) => _add(),
               ),
@@ -1688,7 +2503,10 @@ Future<void> _exportDayPlan(AppStore store, ScaffoldMessengerState messenger) as
 /// Item 81: the line between the two panes. Drag it sideways to resize them; double-tap to go
 /// back to the usual widths.
 class _PaneDivider extends StatelessWidget {
-  const _PaneDivider({required this.onDrag, required this.onEnd, required this.onReset, this.closed = false});
+  const _PaneDivider({required this.onDrag, required this.onEnd, required this.onReset, this.closed = false, this.label});
+
+  /// What it says to a screen reader, when it isn't the line beside the side panel.
+  final String? label;
 
   /// The pane is shut: this is the handle on the right edge (tap or drag left to open it).
   final bool closed;
@@ -1705,7 +2523,7 @@ class _PaneDivider extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: Semantics(
-        label: closed ? 'Open the side panel' : 'Drag to resize the panes; drag to the right edge to hide the side panel',
+        label: label ?? (closed ? 'Open the side panel' : 'Drag to resize the panes; drag to the right edge to hide the side panel'),
         button: closed,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

@@ -56,9 +56,12 @@ String describeMode(AppData data, FocusMode m) {
 /// The title of the main list: "Tasks ▾" in Everything, or the mode's coloured chip. Tapping it
 /// opens the switch sheet; pressing and holding goes straight back to Everything.
 class ModeTitle extends StatelessWidget {
-  const ModeTitle({super.key, required this.store});
+  const ModeTitle({super.key, required this.store, this.everything = 'Tasks'});
 
   final AppStore store;
+
+  /// The words when no mode is on ("Everything" in a computer's sidebar, item 124).
+  final String everything;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +107,7 @@ class ModeTitle extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: Text(modeNow.peek ? 'Tasks (peek)' : 'Tasks', overflow: TextOverflow.ellipsis, softWrap: false)),
+            Flexible(child: Text(modeNow.peek ? '$everything (peek)' : everything, overflow: TextOverflow.ellipsis, softWrap: false)),
             const Icon(Icons.arrow_drop_down),
           ]),
         ),

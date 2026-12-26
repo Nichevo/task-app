@@ -68,6 +68,10 @@ jobs:
       - run: ./tool/window_dock_check.ps1 -Exe build/windows/x64/runner/Release/task_blocks.exe
         shell: pwsh
         timeout-minutes: 8
+      # Item 124: the window comes back where it was, tried on the real exe.
+      - run: ./tool/window_place_check.ps1 -Exe build/windows/x64/runner/Release/task_blocks.exe
+        shell: pwsh
+        timeout-minutes: 8
 
   # Both Mac jobs run on GitHub's Intel Macs: since November 2026 there are too few Apple silicon
   # ones (macos-latest), and a job that gets none in 15 minutes fails without starting. The apps

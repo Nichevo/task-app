@@ -27,7 +27,7 @@ import 'kanban_page.dart' show moveWithRule, describeSpell;
 import 'matrix_page.dart' show putInBox;
 import 'settings_page.dart' show askText, askLines, remindOptions;
 import 'focus_page.dart';
-import 'starred_page.dart' show pickTask;
+import '../widgets/make_step.dart';
 import 'steps_edit_page.dart';
 import '../tags.dart';
 import '../widgets/tag_widgets.dart';
@@ -535,43 +535,8 @@ class _TaskPageState extends State<TaskPage> {
 
   /// Item 73: turns this task into a step of another one, keeping everything it has.
   Future<void> _makeStep() async {
-    final parent = await pickTask(context, data, title: 'Make "${task.title}" a step of', exclude: task);
-    if (parent == null || !mounted) return;
-    var own = OwnSteps.keep;
-    if (task.steps.isNotEmpty) {
-      final n = task.steps.length;
-      final picked = await showDialog<OwnSteps>(
-        context: context,
-        builder: (c) => SimpleDialog(
-          title: Text('"${task.title}" has $n step${n == 1 ? '' : 's'} of its own'),
-          children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, OwnSteps.keep),
-              child: const Text('Keep them inside (back when it is split out)'),
-            ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, OwnSteps.addToParent),
-              child: Text('Add them to "${parent.title}" as steps'),
-            ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, OwnSteps.splitOut),
-              child: const Text('Split them out as tasks of their own'),
-            ),
-          ],
-        ),
-      );
-      if (picked == null || !mounted) return;
-      own = picked;
-    }
-    final messenger = ScaffoldMessenger.of(context);
-    final (_, undo) = widget.store.makeStep(task, parent, own: own);
-    _close();
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        content: Text('"${task.title}" is now a step of "${parent.title}"'),
-        action: SnackBarAction(label: 'Undo', onPressed: undo),
-      ));
+    final undo = await askMakeStep(context, widget.store, task);
+    if (undo != null && mounted) _close();
   }
 
   void _close() {

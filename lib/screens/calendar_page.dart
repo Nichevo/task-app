@@ -8,6 +8,7 @@ import '../stats.dart';
 import '../store.dart';
 import '../widgets/task_block.dart';
 import '../widgets/task_colors.dart';
+import '../widgets/task_menu.dart';
 import 'day_plan_page.dart';
 import 'task_page.dart';
 
@@ -299,23 +300,26 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                     child: Opacity(
                       opacity: d.faded ? 0.5 : 1,
-                      child: TaskBlock(
+                      child: TaskMenuArea(
                         task: d.task,
-                        color: ageColor(d.task, data.hoursToRed, byDue: data.colourByDue, now: now),
-                        categoryName: data.category(d.task.categoryId)?.name,
-                        data: data,
-                        expanded: _expanded.contains(d.task.id),
-                        onTap: () => setState(() =>
-                            _expanded.contains(d.task.id) ? _expanded.remove(d.task.id) : _expanded.add(d.task.id)),
-                        onOpen: () => Navigator.of(context)
-                            .push(MaterialPageRoute(builder: (_) => TaskPage(store: store, task: d.task))),
-                        onCheck: d.faded ? null : () => store.complete(d.task),
-                        onStep: (s) => store.toggleStep(d.task, s),
-                        trailing: d.faded
-                            ? const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 10),
-                                child: Tooltip(message: 'A later repeat', child: Icon(Icons.repeat, size: 18, color: Color(0x99000000))))
-                            : const SizedBox(width: 12),
+                        child: TaskBlock(
+                          task: d.task,
+                          color: ageColor(d.task, data.hoursToRed, byDue: data.colourByDue, now: now),
+                          categoryName: data.category(d.task.categoryId)?.name,
+                          data: data,
+                          expanded: _expanded.contains(d.task.id),
+                          onTap: () => setState(() =>
+                              _expanded.contains(d.task.id) ? _expanded.remove(d.task.id) : _expanded.add(d.task.id)),
+                          onOpen: () => Navigator.of(context)
+                              .push(MaterialPageRoute(builder: (_) => TaskPage(store: store, task: d.task))),
+                          onCheck: d.faded ? null : () => store.complete(d.task),
+                          onStep: (s) => store.toggleStep(d.task, s),
+                          trailing: d.faded
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 10),
+                                  child: Tooltip(message: 'A later repeat', child: Icon(Icons.repeat, size: 18, color: Color(0x99000000))))
+                              : const SizedBox(width: 12),
+                        ),
                       ),
                     ),
                   ),

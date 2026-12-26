@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'desktop.dart';
 import 'home_widgets.dart';
 import 'location.dart';
 import 'models.dart' show Helper, MatrixBox, Task;
@@ -115,6 +116,7 @@ class _TaskAppState extends State<TaskApp> {
     widget.reminders?.onOpenFocus = () => _onHome((home) => home.openFocusTimer());
     widget.reminders?.onStartFocus = (id, step) => _onHome((home) => home.openFocusTimer(op: 'start', taskId: id, stepId: step));
     widget.ready?.then((_) => _onHome((home) {
+          home.restoreView(); // Item 124.
           home.maybeShowWhatsNew();
           final r = widget.reminders;
           final on = r?.startedFocusOn;
@@ -201,10 +203,17 @@ class _TaskAppState extends State<TaskApp> {
     return MaterialApp(
       title: 'Task Blocks',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      darkTheme: ThemeData(
-          colorSchemeSeed: Colors.teal, brightness: Brightness.dark, useMaterial3: true),
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
       home: HomePage(key: _home, store: store),
     );
   }
+
+  static ThemeData _theme(Brightness brightness) => ThemeData(
+        colorSchemeSeed: Colors.teal,
+        brightness: brightness,
+        useMaterial3: true,
+        // Item 124: across a computer's window a note is a box in the middle, not a bar.
+        snackBarTheme: isComputer ? const SnackBarThemeData(behavior: SnackBarBehavior.floating, width: 560) : null,
+      );
 }

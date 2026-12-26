@@ -9,6 +9,15 @@ class Release {
 }
 
 const releases = [
+  Release('1.15.0', 'December 2026', [
+    'A new home screen on a computer: a sidebar with the views, your categories and My lists, and next to it the task list, the open task and the right-hand panel side by side. Drag the lines between them to change their widths. A smaller window shows two of them, and phones and tablets stay as they were.',
+    'Views such as the board, matrix and calendar open beside the sidebar, and the one you had open comes back the next time you start the app.',
+    'Find or do anything with Ctrl K: type to find a task, go to a view or start something such as the focus timer. If nothing matches, Enter adds it as a new task, and dates and #categories work there too.',
+    'Right-click a task (also on the board, matrix, calendar and agenda) to tick it off, set the due date, category, tags, board stage or matrix box, star it, or delete it.',
+    'Keyboard shortcuts: arrows to move, Enter to open, Space to tick off, D for the due date, S to star, Ctrl N for a new task and Ctrl Z to undo. F1 shows them all.',
+    'Select several tasks with Ctrl click or Shift click and change them together, with one Undo.',
+    'The Windows app opens where you left it: the same place, the same size, and filling the screen if it did. It never opens off the screen after you unplug a monitor.',
+  ]),
   Release('1.14.5', 'December 2026', [
     'Windows: Task Blocks can show your key tasks on Window Dock. It writes a short list (late first, then due today, then starred, filled up from What should I do now) that the dock shows at the side of the screen. Click a task there to open it, or tick it off without the window coming up.',
     'Only one copy of Task Blocks now runs on Windows. Starting it again brings the open one to the front instead, so two copies can no longer save over each other.',
