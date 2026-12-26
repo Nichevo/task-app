@@ -139,6 +139,15 @@ class AppStore extends ChangeNotifier {
   String? dockList;
   int dockMax = dockMaxDefault;
 
+  /// Item 125: ids of the dock's views (dock_views.dart) switched off on this PC.
+  final Set<String> dockViewsOff = {};
+
+  void setDockView(String id, bool on) {
+    on ? dockViewsOff.remove(id) : dockViewsOff.add(id);
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
   void setDock({bool? on, String? list, bool keyTasks = false, int? max}) {
     if (on != null) dockOn = on;
     if (keyTasks) dockList = null;
@@ -247,6 +256,7 @@ class AppStore extends ChangeNotifier {
       simpleView = s['simpleView'] as bool? ?? false;
       dockOn = s['dockOn'] as bool? ?? true;
       dockList = s['dockList'] as String?;
+      dockViewsOff.addAll([for (final x in s['dockViewsOff'] as List? ?? []) ?x as String?]);
       dockMax = ((s['dockMax'] as num?)?.toInt() ?? dockMaxDefault).clamp(dockMinLimit, dockMaxLimit);
       calendarMode = s['calendarMode'] as String? ?? 'month';
       dayPlanTwoDays = s['dayPlanTwoDays'] as bool? ?? false;
@@ -481,6 +491,7 @@ class AppStore extends ChangeNotifier {
       if (!dockOn) 'dockOn': false,
       if (dockList != null) 'dockList': dockList,
       if (dockMax != dockMaxDefault) 'dockMax': dockMax,
+      if (dockViewsOff.isNotEmpty) 'dockViewsOff': dockViewsOff.toList(),
       if (calendarMode != 'month') 'calendarMode': calendarMode,
       if (dayPlanTwoDays) 'dayPlanTwoDays': true,
       if (hiddenTopIcons.isNotEmpty) 'hiddenTopIcons': hiddenTopIcons.toList(),

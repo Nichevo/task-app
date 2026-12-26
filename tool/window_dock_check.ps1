@@ -1,4 +1,4 @@
-# Item 123: tries the Window Dock links on a built task_blocks.exe, for GitHub Actions.
+# Items 123 and 125: tries the Window Dock links and views on a built task_blocks.exe, for GitHub Actions.
 # It replaces the app's saved tasks with made-up ones, so it refuses to run anywhere else.
 param([Parameter(Mandatory)][string]$Exe)
 $ErrorActionPreference = 'Stop'
@@ -20,6 +20,7 @@ New-Item -ItemType Directory -Force $data, $dock | Out-Null
 $tasks = foreach ($n in 1..4) {
   @{ id = "t-$n"; title = "Made-up task $n"; notes = ''; createdAt = '2026-01-01T09:00:00.000'; starred = $true }
 }
+$tasks[3].steps = @(@{ id = 's-1'; title = 'Made-up step 1'; done = $true }, @{ id = 's-2'; title = 'Made-up step 2'; done = $false })
 @{ active = @($tasks); archived = @() } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM (Join-Path $data 'tasks.json')
 
 function Wait-For([string]$What, [scriptblock]$Test, [int]$Seconds = 30) {
@@ -34,11 +35,21 @@ function Wait-For([string]$What, [scriptblock]$Test, [int]$Seconds = 30) {
 }
 function Window { [W.U]::FindWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'Task Blocks') }
 function Copies { @(Get-Process task_blocks -ErrorAction SilentlyContinue).Count }
-function Listed { (Get-Content -Raw $feed | ConvertFrom-Json).tasks.id }
+function Read-Feed { Get-Content -Raw $feed | ConvertFrom-Json }
+function Listed { (Read-Feed).tasks.id }
 
 Start-Process $Exe
 Wait-For 'the list is written' { (Listed).Count -eq 4 } 60
 $w = Window
+# Item 125: the views.
+Wait-For 'three views, each with something in it' {
+  $v = (Read-Feed).views
+  ($v.id -join ' ') -eq 'now today projects' -and @($v | Where-Object { -not $_.rows[0].label }).Count -eq 0
+}
+Wait-For 'a view shows what the app has' {
+  $r = ((Read-Feed).views | Where-Object id -eq 'projects').rows[0]
+  $r.label -eq 'Made-up task 4' -and $r.value -eq '1/2' -and $r.share -eq 0.5
+}
 
 [void][W.U]::ShowWindow($w, 6)
 Wait-For 'minimised' { [W.U]::IsIconic($w) }
@@ -47,6 +58,10 @@ Wait-For 'a ticked task leaves the list' { 't-1' -notin (Listed) }
 Wait-For 'one copy after a tick' { (Copies) -eq 1 }
 if (-not [W.U]::IsIconic($w)) { throw 'FAILED: the tick brought the window up' }
 Write-Host 'ok    the window stayed minimised'
+Start-Sleep 1
+$before = (Get-Item $feed).LastWriteTimeUtc
+Wait-For 'minimised, the file is still written every 20 seconds' { (Get-Item $feed).LastWriteTimeUtc -gt $before } 25
+if (-not [W.U]::IsIconic($w)) { throw 'FAILED: the window came up by itself' }
 
 Start-Process $Exe 'taskblocks://open?id=t-2'
 Wait-For 'open restores the window' { -not [W.U]::IsIconic($w) }
@@ -66,6 +81,9 @@ Start-Sleep 5
 [void][W.U]::PostMessage((Window), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
 Wait-For 'closed' { (Copies) -eq 0 }
 if (-not (Test-Path $feed)) { throw 'FAILED: the file went when the app closed' }
+if ((Read-Feed).views) { throw 'FAILED: the views stayed when the app closed' }
+if ((Listed).Count -ne 3) { throw 'FAILED: the list went when the app closed' }
+Write-Host 'ok    closing takes the views out and keeps the list'
 Start-Process $Exe 'taskblocks://done?id=t-3'
 Wait-For 'a tick with the app closed is done' { 't-3' -notin (Listed) } 60
 Wait-For 'and it started minimised' { [W.U]::IsIconic((Window)) }

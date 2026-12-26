@@ -9,6 +9,13 @@ class Release {
 }
 
 const releases = [
+  Release('1.15.1', 'December 2026', [
+    'Windows: three views for Window Dock, for the card it opens when you point at the Task Blocks button. Pick one on the dock.',
+    'Now and next shows what you are on, the focus timer, how long until the next planned task or work meeting, and the free time left today.',
+    'Left today shows how much of today is done and whether the work left fits in the time left, with what is overdue or has no time planned yet.',
+    'Projects on track shows your tasks with steps and how far they are, late ones first, then the ones falling behind.',
+    'They keep up while the window is minimised, and go when Task Blocks closes; your task list stays on the dock. Each has its own switch in Settings, Window Dock.',
+  ]),
   Release('1.15.0', 'December 2026', [
     'A new home screen on a computer: a sidebar with the views, your categories and My lists, and next to it the task list, the open task and the right-hand panel side by side. Drag the lines between them to change their widths. A smaller window shows two of them, and phones and tablets stay as they were.',
     'Views such as the board, matrix and calendar open beside the sidebar, and the one you had open comes back the next time you start the app.',
