@@ -12,8 +12,11 @@ import 'secrets.dart';
 import 'screens/home_page.dart';
 import 'store.dart';
 import 'task_list.dart';
+import 'window_dock.dart';
 
-void main() {
+/// [args]: on Windows, what the app was started with, such as "taskblocks://open?id=…" from
+/// Window Dock (item 123).
+void main([List<String> args = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
   final reminders = Reminders();
   final widgets = HomeWidgets();
@@ -27,11 +30,24 @@ void main() {
     reminders.schedule(store.data);
     if (reminders.startedFromReview && !store.data.helperOn(Helper.weeklyReview)) store.setQuickFilter(QuickFilter.week);
   });
-  runApp(TaskApp(store: store, widgets: widgets, reminders: reminders, ready: ready));
+  // Item 123: links from a second start of the app, and the Window Dock list.
+  WindowsLinks? links;
+  if (WindowDock.supported) {
+    links = WindowsLinks()..start();
+    ready.then((_) => WindowDock(store).start());
+  }
+  runApp(TaskApp(
+      store: store,
+      widgets: widgets,
+      reminders: reminders,
+      ready: ready,
+      startLink: WindowsLinks.linkFrom(args),
+      links: links?.links));
 }
 
 class TaskApp extends StatefulWidget {
-  const TaskApp({super.key, required this.store, this.widgets, this.reminders, this.ready});
+  const TaskApp(
+      {super.key, required this.store, this.widgets, this.reminders, this.ready, this.startLink, this.links});
 
   final AppStore store;
   final HomeWidgets? widgets;
@@ -42,6 +58,11 @@ class TaskApp extends StatefulWidget {
   /// Completes once the saved tasks are loaded; then "What's new" may show.
   final Future<void>? ready;
 
+  /// Item 123 (Windows): the taskblocks: address the app was started with, and ones handed over
+  /// later by a second start.
+  final Uri? startLink;
+  final Stream<Uri>? links;
+
   @override
   State<TaskApp> createState() => _TaskAppState();
 }
@@ -49,6 +70,7 @@ class TaskApp extends StatefulWidget {
 class _TaskAppState extends State<TaskApp> {
   final _home = GlobalKey<HomePageState>();
   StreamSubscription<Uri?>? _clicks;
+  StreamSubscription<Uri>? _links;
   StreamSubscription<Task>? _actuals;
   late final AppLifecycleListener _lifecycle;
 
@@ -60,6 +82,10 @@ class _TaskAppState extends State<TaskApp> {
       w.launchUri().then(_handleUri);
       _clicks = w.clicks.listen(_handleUri);
     }
+    // Item 123: wait for the tasks to load, so the task can be found.
+    final loaded = widget.ready ?? Future.value();
+    if (widget.startLink case final u?) loaded.then((_) => _handleUri(u));
+    _links = widget.links?.listen((u) => loaded.then((_) => _handleUri(u)));
     _lifecycle = AppLifecycleListener(
       // Pick up ticks made on a widget or a notification while the app was in the background.
       onResume: () {
@@ -108,6 +134,7 @@ class _TaskAppState extends State<TaskApp> {
   @override
   void dispose() {
     _clicks?.cancel();
+    _links?.cancel();
     _actuals?.cancel();
     _lifecycle.dispose();
     super.dispose();
@@ -124,11 +151,18 @@ class _TaskAppState extends State<TaskApp> {
       final home = _home.currentState;
       if (home != null) f(home);
     });
+    // Item 123: a link can arrive while nothing on the screen is changing.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _handleUri(Uri? uri) {
     if (uri == null || uri.scheme != 'taskblocks') return;
     final q = uri.queryParameters;
+    // Item 123: ticked on Window Dock; the window stays where it is and nothing is asked.
+    if (uri.host == 'done') {
+      if (q['id'] case final id?) widget.store.tickFromOutside(id);
+      return;
+    }
     _onHome((home) {
       switch (uri.host) {
         case 'add':

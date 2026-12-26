@@ -32,6 +32,7 @@ import 'smart_lists.dart';
 import 'templates.dart';
 import 'tags.dart';
 import 'task_list.dart';
+import 'window_dock.dart' show dockMaxDefault, dockMinLimit, dockMaxLimit;
 import 'work_meetings.dart';
 
 /// Holds the app's data, saves it to disk on every change and syncs it with Dropbox.
@@ -132,6 +133,21 @@ class AppStore extends ChangeNotifier {
   /// Item 114: the task list shows as the simple card view on this device.
   bool simpleView = false;
 
+  /// Item 123: the Window Dock list on this Windows PC (window_dock.dart): on or off, a smart
+  /// list's id (null = key tasks) and the most tasks to show.
+  bool dockOn = true;
+  String? dockList;
+  int dockMax = dockMaxDefault;
+
+  void setDock({bool? on, String? list, bool keyTasks = false, int? max}) {
+    if (on != null) dockOn = on;
+    if (keyTasks) dockList = null;
+    if (list != null) dockList = list;
+    if (max != null) dockMax = max.clamp(dockMinLimit, dockMaxLimit);
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
   void setSimpleView(bool on) {
     simpleView = on;
     notifyListeners();
@@ -229,6 +245,9 @@ class AppStore extends ChangeNotifier {
       boardShowSteps = s['boardShowSteps'] as bool? ?? false;
       boardLanes = s['boardLanes'] as bool? ?? false;
       simpleView = s['simpleView'] as bool? ?? false;
+      dockOn = s['dockOn'] as bool? ?? true;
+      dockList = s['dockList'] as String?;
+      dockMax = ((s['dockMax'] as num?)?.toInt() ?? dockMaxDefault).clamp(dockMinLimit, dockMaxLimit);
       calendarMode = s['calendarMode'] as String? ?? 'month';
       dayPlanTwoDays = s['dayPlanTwoDays'] as bool? ?? false;
       hiddenTopIcons.addAll([for (final n in s['hiddenTopIcons'] as List? ?? []) ?n as String?]);
@@ -458,6 +477,9 @@ class AppStore extends ChangeNotifier {
       if (boardShowSteps) 'boardShowSteps': true,
       if (boardLanes) 'boardLanes': true,
       if (simpleView) 'simpleView': true,
+      if (!dockOn) 'dockOn': false,
+      if (dockList != null) 'dockList': dockList,
+      if (dockMax != dockMaxDefault) 'dockMax': dockMax,
       if (calendarMode != 'month') 'calendarMode': calendarMode,
       if (dayPlanTwoDays) 'dayPlanTwoDays': true,
       if (hiddenTopIcons.isNotEmpty) 'hiddenTopIcons': hiddenTopIcons.toList(),
@@ -526,6 +548,20 @@ class AppStore extends ChangeNotifier {
   Future<void> syncIfStale() async {
     final last = _lastSync;
     if (last != null && DateTime.now().difference(last) < const Duration(seconds: 30)) return;
+    await sync();
+  }
+
+  /// Item 123: syncs only when the Dropbox copy changed since the last sync (asks for its
+  /// revision first, which is much smaller than the file). For Window Dock, every five minutes.
+  Future<void> pollDropbox() async {
+    final db = dropbox;
+    if (db == null || !db.isConnected || syncing) return;
+    try {
+      if (await db.rev(DropboxClient.filePath) == db.lastRev) return;
+    } catch (e) {
+      debugPrint('Dropbox check: $e');
+      return;
+    }
     await sync();
   }
 
@@ -1253,6 +1289,16 @@ class AppStore extends ChangeNotifier {
     // up later would get the wrong place.
     if (at == null || DateTime.now().difference(at).inMinutes < 2) _locate([t], done: true);
     return next;
+  }
+
+  /// Item 123: a tick from outside the app (Window Dock): ticked as the app does, with repeats,
+  /// "Comes after" and sync, but without asking how long it took. An unknown or finished id is
+  /// ignored. Returns whether it was ticked.
+  bool tickFromOutside(String id) {
+    final t = data.active.where((t) => t.id == id).firstOrNull;
+    if (t == null) return false;
+    complete(t, at: DateTime.now());
+    return true;
   }
 
   /// Item 114 B: tasks just ticked off in the app whose real time should be asked for.
