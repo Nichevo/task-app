@@ -30,6 +30,7 @@ import 'reminders.dart';
 import 'secrets.dart';
 import 'smart_lists.dart';
 import 'templates.dart';
+import 'updates.dart';
 import 'tags.dart';
 import 'task_list.dart';
 import 'window_dock.dart' show dockMaxDefault, dockMinLimit, dockMaxLimit;
@@ -95,6 +96,14 @@ class AppStore extends ChangeNotifier {
   /// Device-only settings (not synced): Dropbox app key and sign-in.
   String dropboxAppKey = '';
   DropboxClient? dropbox;
+
+  /// Item 126: updates from Settings, on Windows only; set once the app has loaded.
+  Updater? get updater => _updater;
+  Updater? _updater;
+  set updater(Updater? u) {
+    _updater = u;
+    notifyListeners();
+  }
   String syncStatus = 'Not connected';
   bool syncing = false;
   bool _syncAgain = false;
@@ -528,6 +537,26 @@ class AppStore extends ChangeNotifier {
     _dirty = true;
     _flushTimer?.cancel();
     _flushTimer = Timer(const Duration(milliseconds: 400), flush);
+  }
+
+  /// Item 126: saves everything and keeps a backup before an update installs. Returns false when
+  /// the tasks couldn't be saved, which stops the update.
+  Future<bool> saveForUpdate(String toVersion) async {
+    _flushTimer?.cancel();
+    try {
+      await _writeData();
+      _dirty = false;
+      await saveDeviceSettings();
+      final dir = _backupDir;
+      if (dir != null) {
+        await dir.create(recursive: true);
+        await File('${dir.path}/tasks-${_day(DateTime.now())}-before-$toVersion.json').writeAsString(backupText(), flush: true);
+      }
+      return true;
+    } catch (e) {
+      debugPrint('save before update: $e');
+      return false;
+    }
   }
 
   /// Saves and pushes any pending change now (e.g. when the app goes to the background).

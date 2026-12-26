@@ -1,7 +1,9 @@
 import 'dart:async';
-import 'dart:ui' show AppExitResponse;
+import 'dart:io' show Directory, exit;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show ServicesBinding;
 
 import 'desktop.dart';
 import 'home_widgets.dart';
@@ -14,6 +16,7 @@ import 'secrets.dart';
 import 'screens/home_page.dart';
 import 'store.dart';
 import 'task_list.dart';
+import 'updates.dart';
 import 'window_dock.dart';
 
 /// [args]: on Windows, what the app was started with, such as "taskblocks://open?id=…" from
@@ -39,6 +42,23 @@ void main([List<String> args = const []]) {
     links = WindowsLinks()..start();
     final d = dock = WindowDock(store);
     ready.then((_) => d.start());
+  }
+  // Item 126: the Windows app looks for new versions on GitHub and updates from Settings.
+  if (Updater.supported) {
+    ready.then((_) {
+      final dir = store.dirPath;
+      if (dir == null) return;
+      final u = Updater(dir: Directory(dir));
+      u.save = () => store.saveForUpdate(u.newer?.version ?? 'update');
+      u.close = () async {
+        // The usual way out, so Window Dock's list is tidied (onExitRequested); then for sure.
+        unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+        await Future<void>.delayed(const Duration(seconds: 10));
+        exit(0);
+      };
+      store.updater = u;
+      unawaited(u.start());
+    });
   }
   runApp(TaskApp(
       store: store,
