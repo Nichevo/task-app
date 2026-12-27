@@ -2158,3 +2158,20 @@ spec, after a mock-up of the box (OK'd 2026-12-26).
   that the app saves, closes, the installer runs, and the app opens again with the same tasks.
 - The first version with this (1.15.2) has to be installed by hand, once on each PC. Without a code
   signing certificate, Windows SmartScreen may warn about the installer the first time.
+
+### 127: more than one month on the computer calendar, with light lines (version 1.15.3)
+
+The owner found the Windows calendar showed one small month in a big window and was hard to read.
+Three mock-ups were shown; they picked A (months stacked, task names in the days).
+
+- **Wide screens (700+ wide), month view:** `_months` in `lib/screens/calendar_page.dart` stacks
+  months from the current one, sharing the height. The month count is a device setting
+  (`AppStore.calendarMonths`: 1-3, or 0 = Fit window, as many as give each week row 58 px, at most
+  3), chosen in the app bar (buttons from 1000 wide, a menu below that). The mouse wheel moves a month
+  at a time; if the months don't fit they scroll instead. Tapping a day no longer moves the months.
+- **Days:** when a day is 84+ wide it shows the task names (age colour bar, faded repeats, steps and
+  ⚑ deadlines) as many as fit, then "+N more"; narrower days keep the dots. Names can be dragged to
+  another day and right-clicked for the task menu.
+- **Lines:** all month and week grids (phone too) have light lines between the days instead of
+  rounded boxes; weekends and days of the next/last month are lightly shaded; today has an outline.
+- Tests: `test/calendar_months_test.dart`.

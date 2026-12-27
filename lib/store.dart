@@ -268,6 +268,7 @@ class AppStore extends ChangeNotifier {
       dockViewsOff.addAll([for (final x in s['dockViewsOff'] as List? ?? []) ?x as String?]);
       dockMax = ((s['dockMax'] as num?)?.toInt() ?? dockMaxDefault).clamp(dockMinLimit, dockMaxLimit);
       calendarMode = s['calendarMode'] as String? ?? 'month';
+      calendarMonths = ((s['calendarMonths'] as num?)?.toInt() ?? 0).clamp(0, 3);
       dayPlanTwoDays = s['dayPlanTwoDays'] as bool? ?? false;
       hiddenTopIcons.addAll([for (final n in s['hiddenTopIcons'] as List? ?? []) ?n as String?]);
       matrixFilter = QuickFilter.values.where((f) => f.name == s['matrixFilter']).firstOrNull ?? QuickFilter.all;
@@ -502,6 +503,7 @@ class AppStore extends ChangeNotifier {
       if (dockMax != dockMaxDefault) 'dockMax': dockMax,
       if (dockViewsOff.isNotEmpty) 'dockViewsOff': dockViewsOff.toList(),
       if (calendarMode != 'month') 'calendarMode': calendarMode,
+      if (calendarMonths != 0) 'calendarMonths': calendarMonths,
       if (dayPlanTwoDays) 'dayPlanTwoDays': true,
       if (hiddenTopIcons.isNotEmpty) 'hiddenTopIcons': hiddenTopIcons.toList(),
       if (matrixFilter != QuickFilter.all) 'matrixFilter': matrixFilter.name,
@@ -2887,6 +2889,17 @@ class AppStore extends ChangeNotifier {
   void setCalendarMode(String mode) {
     if (mode == calendarMode) return;
     calendarMode = mode;
+    saveDeviceSettings();
+  }
+
+  /// Item 127: how many months the Calendar shows on a wide screen (this device): 1 to 3, or 0
+  /// for as many as fit the window.
+  int calendarMonths = 0;
+
+  void setCalendarMonths(int n) {
+    if (n == calendarMonths) return;
+    calendarMonths = n.clamp(0, 3);
+    notifyListeners();
     saveDeviceSettings();
   }
 

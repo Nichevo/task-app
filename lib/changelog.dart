@@ -9,6 +9,12 @@ class Release {
 }
 
 const releases = [
+  Release('1.15.3', 'December 2026', [
+    'Calendar on a computer: the month view now fills the window with more than one month, stacked one above the other, with the names of the tasks due on each day (up to as many as fit, then "+2 more").',
+    'Choose 1, 2 or 3 months, or Fit window to show as many as fit, with the buttons at the top. The mouse wheel moves a month at a time.',
+    'Light lines between the days make the calendar easier to read, on phones too, and weekends are lightly shaded.',
+    'Drag a task name to another day to move it, or right-click it for the task menu.',
+  ]),
   Release('1.15.2', 'December 2026', [
     'Windows: update the app from Settings. The "This version" box at the top says which version runs, and when a newer one is out, what it brings and an "Update and restart" button. A small "New version" button above Settings shows while there is one.',
     'The update is checked against what was published before it installs, everything is saved and backed up first, and the app opens again by itself. Nothing installs without your click, and a failed update changes nothing.',
