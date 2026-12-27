@@ -77,6 +77,8 @@ try {
   Wait-For 'the app opened again by itself' { @(Running | Where-Object Id -ne $first.Id).Count -eq 1 } 60
   if ((Get-Item $installed).LastWriteTimeUtc -ne $before) { throw 'FAILED: the copy that ran was not replaced' }
   Write-Host 'ok    the copy that ran was replaced, in its own folder'
+  if (-not (Test-Path (Join-Path $folder 'data\flutter_assets'))) { throw 'FAILED: the data folder is missing after the update' }
+  Write-Host 'ok    the data folder is there'
   if (Test-Path $default) { throw "FAILED: a second copy went to $default" }
   if ((Running | Select-Object -First 1).Path -ne $installed) { throw 'FAILED: the app that opened again is another copy' }
   Write-Host 'ok    no second copy, and the same copy opened again'

@@ -9,6 +9,9 @@ class Release {
 }
 
 const releases = [
+  Release('1.19.1', 'December 2026', [
+    'Windows: an update could stop half way and leave an app that wouldn\'t open. The app now ends at once when the update starts instead of closing the usual way, which could crash, and the installer waits until none of its files are in use and no longer removes anything before copying.',
+  ]),
   Release('1.19.0', 'December 2026', [
     'New on Windows: reminders on the PC. When a task, step or planned time comes up, a notification shows with Done, In 1 hour and Open. The morning brief, the wrap-up and the weekly review come there too.',
     'It looks for changes from your phone just before showing one, so what you already ticked there stays away. Focus rounds and focus modes hold reminders back as on the phone, and more than three at once become one.',
