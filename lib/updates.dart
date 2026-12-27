@@ -27,9 +27,14 @@ class Updater extends ChangeNotifier {
     Uri? api,
     this.clock = DateTime.now,
     this.startInstaller = _startDetached,
+    this.isRunning = _isRunning,
+    this.stop = _stop,
+    String? exePath,
+    this.installerStartWait = const Duration(seconds: 20),
   })  : current = current ?? releases.first.version,
         _client = client ?? http.Client(),
-        api = api ?? testApi() ?? Uri.parse(repoApi);
+        api = api ?? testApi() ?? Uri.parse(repoApi),
+        exePath = exePath ?? (kIsWeb ? '' : Platform.resolvedExecutable);
 
   /// The repository's API address; the installers must come from this repository.
   static const repoApi = 'https://api.github.com/repos/Nichevo/task-app';
@@ -61,7 +66,16 @@ class Updater extends ChangeNotifier {
   final Uri api;
   final http.Client _client;
   final DateTime Function() clock;
-  final Future<void> Function(String path, List<String> args) startInstaller;
+  /// Starts the installer on its own; gives its process id.
+  final Future<int> Function(String path, List<String> args) startInstaller;
+  final Future<bool> Function(int pid) isRunning;
+  final Future<void> Function(int pid) stop;
+
+  /// This app's own exe, which the installer opens again if the update doesn't go through.
+  final String exePath;
+
+  /// How long the installer has to show it really runs (it starts its log) before the app gives up.
+  final Duration installerStartWait;
 
   /// The installable versions as last fetched, newest first.
   List<AppRelease> list = [];
@@ -128,6 +142,8 @@ class Updater extends ChangeNotifier {
     previous = j['previous'] as String?;
     since = DateTime.tryParse(j['since'] as String? ?? '');
     final last = j['current'] as String?;
+    // Item 126 fix: an update that was started but didn't go through says so.
+    await _checkLastUpdate();
     // An installer left from before (updated, or stopped) is no longer needed.
     await _empty();
     if (last != current) {
@@ -138,6 +154,39 @@ class Updater extends ChangeNotifier {
       await _save();
     }
     notifyListeners();
+  }
+
+  File get _pending => File('${_folder.path}/pending.json');
+  File get _log => File('${_folder.path}/install.log');
+
+  /// After an update was started: if this isn't the version it was to install, says why.
+  Future<void> _checkLastUpdate() async {
+    try {
+      if (!await _pending.exists()) return;
+      final to = (jsonDecode(await _pending.readAsString()) as Map)['to'] as String?;
+      if (to == null || compareVersions(current, to) >= 0) return;
+      final log = await _log.exists() ? await _log.readAsString() : '';
+      problem = 'The update to $to didn\'t go through, so this is still $current. ${installerReason(log)}';
+    } catch (e) {
+      debugPrint('last update: $e');
+    }
+  }
+
+  /// What an Inno Setup log says went wrong, in plain words.
+  static String installerReason(String log) {
+    if (log.contains('Task Blocks did not close')) {
+      return 'The installer waited for the app to close, but it didn\'t, so nothing was installed.';
+    }
+    final lines = log.split('\n').map((l) => l.trim()).toList();
+    final err = lines.lastWhere(
+        (l) => RegExp(r'Exception message|Error|failed|denied|blocked', caseSensitive: false).hasMatch(l),
+        orElse: () => '');
+    if (err.isNotEmpty) {
+      // Inno lines start with a date and time.
+      return 'The installer stopped with: ${err.replaceFirst(RegExp(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+'), '')}';
+    }
+    if (log.isEmpty) return 'The installer didn\'t get going; Windows may have blocked it.';
+    return 'The installer stopped part way without saying why.';
   }
 
   Future<void> _save() async {
@@ -285,11 +334,30 @@ class Updater extends ChangeNotifier {
         saved = false;
       }
       if (!saved) throw const UpdateError('Your tasks couldn\'t be saved, so nothing was installed. The app carries on as it was.');
+      final int pid;
       try {
-        await startInstaller(exe.path, const ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE', '/RELAUNCH']);
-      } catch (e) {
-        throw UpdateError('The installer couldn\'t be started ($e), so nothing was installed.');
+        pid = await startInstaller(exe.path, [
+          '/VERYSILENT',
+          '/SUPPRESSMSGBOXES',
+          '/NORESTART',
+          '/UPDATE',
+          '/RELAUNCH',
+          '/LOG=${_log.path}',
+          '/OLDEXE=$exePath',
+          // Replace the copy that runs, wherever it was put (item 126 fix).
+          if (exePath.isNotEmpty) '/DIR=${File(exePath).parent.path}',
+        ]);
+      } on ProcessException catch (e) {
+        throw e.errorCode == blockedByPolicy ? const UpdateError(blockedText) : UpdateError('The installer couldn\'t be started (${e.message.trim()}), so nothing was installed.');
       }
+      // Item 126 fix: the app stays open until the installer really runs. Its first part can be allowed
+      // while Windows still blocks the part it unpacks; then it ends, or waits on a message, and
+      // the update would close the app for nothing. The real installer starts its log at once.
+      if (!await _installerStarted(pid)) {
+        await stop(pid);
+        throw const UpdateError(blockedText);
+      }
+      await _pending.writeAsString(jsonEncode({'to': r.version, 'at': clock().toIso8601String()}));
       await close();
     } catch (e) {
       if (part != null) {
@@ -320,8 +388,38 @@ class Updater extends ChangeNotifier {
     super.dispose();
   }
 
-  static Future<void> _startDetached(String path, List<String> args) async {
-    await Process.start(path, args, mode: ProcessStartMode.detached);
+  /// Waits for the installer's log; false if the installer ends or the log doesn't come.
+  Future<bool> _installerStarted(int pid) async {
+    final sw = Stopwatch()..start();
+    while (sw.elapsed < installerStartWait) {
+      if (await _log.exists()) return true;
+      if (!await isRunning(pid)) return _log.exists();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    return _log.exists();
+  }
+
+  /// ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: "An Application Control policy has blocked this file".
+  static const blockedByPolicy = 4551;
+  static const blockedText = 'Windows blocked the installer, so nothing was installed and the app carries on as it was. '
+      'This is most likely Smart App Control, which stops apps that aren\'t signed.';
+
+  static Future<int> _startDetached(String path, List<String> args) async {
+    final p = await Process.start(path, args, mode: ProcessStartMode.detached);
+    return p.pid;
+  }
+
+  static Future<bool> _isRunning(int pid) async {
+    final r = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/NH', '/FO', 'CSV']);
+    return (r.stdout as String).contains('"$pid"');
+  }
+
+  static Future<void> _stop(int pid) async {
+    try {
+      await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
+    } catch (e) {
+      debugPrint('stop installer: $e');
+    }
   }
 
   /// A failure in plain words.

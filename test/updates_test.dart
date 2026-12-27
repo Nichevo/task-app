@@ -68,7 +68,8 @@ void main() {
   });
 
   /// A GitHub stand-in that offers [bytes] as 1.16.0 and serves [served] when asked for it.
-  (Updater, List<String>) make(List<int> bytes, {List<int>? served, String current = '1.15.2'}) {
+  (Updater, List<String>) make(List<int> bytes,
+      {List<int>? served, String current = '1.15.2', bool logs = true, Object? fails, List<int>? stopped}) {
     final asked = <String>[];
     final client = MockClient((req) async {
       asked.add(req.url.toString());
@@ -84,9 +85,17 @@ void main() {
       dir: dir,
       current: current,
       client: client,
+      exePath: r'C:\Apps\task_blocks.exe',
+      installerStartWait: const Duration(milliseconds: 600),
+      isRunning: (_) async => true,
+      stop: (pid) async => stopped?.add(pid),
       startInstaller: (p, args) async {
+        if (fails != null) throw fails;
         starts.add('$p ${args.join(' ')}');
         expect(File(p).readAsBytesSync(), bytes);
+        final log = args.firstWhere((a) => a.startsWith('/LOG=')).substring(5);
+        if (logs) File(log).writeAsStringSync('Setup version: Inno Setup 6\n');
+        return 42;
       },
     );
     return (u, starts);
@@ -108,8 +117,60 @@ void main() {
     await u.install();
     expect(u.problem, isNull);
     expect((saved, closed), (1, 1));
-    expect(starts.single, endsWith('TaskBlocks_1.16.0_x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /RELAUNCH'));
-    expect(Directory('${dir.path}/updates').listSync().map((f) => f.path.split(Platform.pathSeparator).last), ['TaskBlocks_1.16.0_x64-setup.exe']);
+    expect(starts.single, contains('TaskBlocks_1.16.0_x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /RELAUNCH /LOG='));
+    expect(starts.single, contains(r' /OLDEXE=C:\Apps\task_blocks.exe'));
+    if (Platform.isWindows) expect(starts.single, endsWith(r' /DIR=C:\Apps'));
+    expect(Directory('${dir.path}/updates').listSync().map((f) => f.path.split(Platform.pathSeparator).last).toSet(),
+        {'TaskBlocks_1.16.0_x64-setup.exe', 'install.log', 'pending.json'});
+
+    // Item 126 fix: the next start is the new version: nothing to say, and the folder is emptied.
+    final next = Updater(dir: dir, current: '1.16.0');
+    await next.load();
+    expect(next.problem, isNull);
+    expect(next.justUpdated, isTrue);
+    expect(Directory('${dir.path}/updates').existsSync(), isFalse);
+  });
+
+  test('item 126 fix: an installer that never really starts doesn\'t close the app', () async {
+    final stopped = <int>[];
+    final (u, starts) = make([1, 2, 3], logs: false, stopped: stopped);
+    var closed = 0;
+    u.save = () async => true;
+    u.close = () async => closed++;
+    await u.load();
+    await u.install();
+    expect(starts, hasLength(1));
+    expect(stopped, [42]);
+    expect(closed, 0);
+    expect(u.problem, contains('Windows blocked the installer'));
+    expect(u.busy, isFalse);
+    expect(Directory('${dir.path}/updates').existsSync(), isFalse);
+  });
+
+  test('item 126 fix: a blocked installer (error 4551) in plain words', () async {
+    final (u, _) = make([1, 2, 3], fails: const ProcessException('setup.exe', [], 'An Application Control policy has blocked this file.', 4551));
+    var closed = 0;
+    u.save = () async => true;
+    u.close = () async => closed++;
+    await u.load();
+    await u.install();
+    expect(closed, 0);
+    expect(u.problem, startsWith('Windows blocked the installer'));
+  });
+
+  test('item 126 fix: an update that didn\'t go through says so on the next start', () async {
+    final folder = Directory('${dir.path}/updates')..createSync();
+    File('${folder.path}/pending.json').writeAsStringSync(jsonEncode({'to': '1.16.0'}));
+    File('${folder.path}/install.log').writeAsStringSync('2026-12-27 12:50:01.123   Log opened.\n'
+        '2026-12-27 12:51:01.456   Task Blocks did not close; nothing was installed.\n');
+    final u = Updater(dir: dir, current: '1.15.2');
+    await u.load();
+    expect(u.problem, 'The update to 1.16.0 didn\'t go through, so this is still 1.15.2. '
+        'The installer waited for the app to close, but it didn\'t, so nothing was installed.');
+    expect(folder.existsSync(), isFalse);
+    expect(Updater.installerReason(''), contains('didn\'t get going'));
+    expect(Updater.installerReason('2026-12-27 12:50:01.123   Exception message:\n2026-12-27 12:50:01.124   Error 5: Access is denied.\n'),
+        'The installer stopped with: Error 5: Access is denied.');
   });
 
   test('a file with one changed byte is refused, nothing of it stays, and the app carries on', () async {

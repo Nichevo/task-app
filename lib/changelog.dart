@@ -9,6 +9,10 @@ class Release {
 }
 
 const releases = [
+  Release('1.18.1', 'December 2026', [
+    'Windows: an update from Settings now keeps the app open until the installer is really running. If Windows blocks the installer (Smart App Control stops apps that aren\'t signed), the box says so and nothing closes.',
+    'If an update stops part way, the old version opens again by itself, and the box says on the next start that the update didn\'t go through, and why.',
+  ]),
   Release('1.18.0', 'December 2026', [
     'New on a computer: a Week planner, under Day plan in the sidebar (Ctrl 8; Statistics is now Ctrl 9). Seven days side by side with the hours down the left, your work meetings, and how full each day is.',
     'On the left is what still needs a time. Drag a task or one of its steps onto a day to plan it; the label shows the time it gets and what it would run into. Drag a planned time to move it to another day, or back to the list to take it off.',
