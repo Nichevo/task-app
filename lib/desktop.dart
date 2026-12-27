@@ -29,6 +29,7 @@ enum DeskView {
   gantt('Gantt chart', Icons.view_timeline_outlined, ModeTool.gantt),
   calendar('Calendar', Icons.calendar_month_outlined, ModeTool.calendar),
   dayPlan('Day plan', Icons.view_day_outlined, ModeTool.dayPlan),
+  week('Week planner', Icons.view_week_outlined, ModeTool.dayPlan), // Item 130.
   stats('Statistics', Icons.bar_chart, ModeTool.stats);
 
   const DeskView(this.label, this.icon, this.tool);

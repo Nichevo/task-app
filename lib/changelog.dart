@@ -9,9 +9,17 @@ class Release {
 }
 
 const releases = [
-  Release('1.17.1', 'December 2026', [
+  Release('1.18.1', 'December 2026', [
     'Windows: an update from Settings now keeps the app open until the installer is really running. If Windows blocks the installer (Smart App Control stops apps that aren\'t signed), the box says so and nothing closes.',
     'If an update stops part way, the old version opens again by itself, and the box says on the next start that the update didn\'t go through, and why.',
+  ]),
+  Release('1.18.0', 'December 2026', [
+    'New on a computer: a Week planner, under Day plan in the sidebar (Ctrl 8; Statistics is now Ctrl 9). Seven days side by side with the hours down the left, your work meetings, and how full each day is.',
+    'On the left is what still needs a time. Drag a task or one of its steps onto a day to plan it; the label shows the time it gets and what it would run into. Drag a planned time to move it to another day, or back to the list to take it off.',
+    'Drag the bottom edge of a planned time to make it longer. A long task takes the free time where you drop it, and the rest stays in the list to plan on another day.',
+    'Plan my week suggests times for the whole week, to keep, change or try again. It leaves weekends and public holidays alone unless you turn on Days off too. Clear the plan takes the times still to come off the week, with Undo.',
+    'A click outside a menu closes it, also in the table and after a right-click. Before, only Escape or a choice did.',
+    'Plan my day no longer plans the steps of a task that has a time on another day already, and the times it plans always reach your other devices.',
   ]),
   Release('1.17.0', 'December 2026', [
     'Statistics on a wide screen now fills the window: six headline numbers across the top, then the charts and tables as cards in two to four columns. On a phone the page is as it was.',

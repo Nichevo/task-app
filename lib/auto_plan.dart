@@ -271,6 +271,8 @@ List<PlannedPick> planDay(AppData data, DateTime day,
       final left = leftToPlan(data, t, null, day, now!, factors: factors);
       return left == 0 ? null : Pick(t, null, left, score, why);
     }
+    // Item 130: all of it has a time on another day already.
+    if (t.ownSlots.isNotEmpty && leftToPlan(data, t, null, day, now!, factors: factors) == 0) return null;
     final done = ends.putIfAbsent(t.id, () => {});
     while (true) {
       final s = _stepToPlan(data, t, done);

@@ -41,7 +41,7 @@ void main() {
     final m = s.planTime(mail, at(9, 30), 30);
     s.planTime(call, at(12), 30); // outside the band
     final band = blocksOn(s.data, at(9)).firstWhere((b) => b.shared);
-    final moves = insideBand(s.data, band, const Duration(hours: 1));
+    final moves = insideBand(s.data, band, band.start.add(const Duration(hours: 1)));
     expect(moves.length, 1);
     expect(identical(moves.single.slot, m), isTrue);
     expect(moves.single.to, at(10, 30));

@@ -15,6 +15,7 @@ import 'package:task_blocks/task_actions.dart';
 import 'package:task_blocks/widgets/command_box.dart';
 import 'package:task_blocks/widgets/desk_sidebar.dart';
 import 'package:task_blocks/widgets/task_block.dart';
+import 'package:task_blocks/widgets/task_menu.dart';
 
 /// Item 124: the sidebar, three columns, the command box, the right-click menu and the keyboard.
 void main() {
@@ -133,7 +134,7 @@ void main() {
     expect(tester.getRect(find.byType(KanbanPage)).left, DeskSidebar.width + 1);
     expect(s.deskView, 'board');
 
-    await ctrl(tester, LogicalKeyboardKey.digit8);
+    await ctrl(tester, LogicalKeyboardKey.digit9);
     expect(find.byType(StatsPage), findsOneWidget);
     expect(find.byType(KanbanPage), findsNothing);
 
@@ -231,6 +232,51 @@ void main() {
     await press(tester, LogicalKeyboardKey.keyS);
     expect(s.data.active.first.starred, isTrue);
     expect(find.text('Start focus timer'), findsNothing);
+  }, variant: windows);
+
+  testWidgets('a click anywhere outside closes the right-click menu', (tester) async {
+    await start(tester);
+    final menu = find.text('Start focus timer');
+    final list = tester.getRect(find.byType(TaskBlock).last);
+    for (final Offset outside in [
+      // Under the last task, in the sidebar, and on another task.
+      list.bottomLeft + const Offset(40, 120),
+      tester.getBottomLeft(find.byType(DeskSidebar)) + const Offset(100, -90),
+      tester.getCenter(block('Order seeds')),
+    ]) {
+      await rightClick(tester, find.text('Call the bank'));
+      expect(menu, findsOneWidget);
+      await tester.tapAt(outside, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing, reason: 'click at $outside');
+    }
+    // A right-click elsewhere moves it there, also at the same spot.
+    await rightClick(tester, block('Fix the gate'));
+    await rightClick(tester, block('Order seeds'));
+    expect(menu, findsOneWidget);
+    expect(ringed(tester), ['Order seeds']);
+    await rightClick(tester, block('Order seeds'));
+    expect(menu, findsOneWidget);
+    // A click in the menu that opens more lines keeps it.
+    await tester.tap(find.widgetWithText(MenuMore, 'Due'));
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+  }, variant: windows);
+
+  testWidgets('a click on the sidebar closes a menu of the page beside it', (tester) async {
+    await start(tester);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Starred'), findsOneWidget);
+    await tester.tapAt(tester.getBottomLeft(find.byType(DeskSidebar)) + const Offset(100, -90), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.text('Starred'), findsNothing);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(side('Board'));
+    await tester.pumpAndSettle();
+    expect(find.byType(KanbanPage), findsOneWidget);
+    expect(find.text('Starred'), findsNothing);
   }, variant: windows);
 
   testWidgets('the board has the right-click menu too', (tester) async {
