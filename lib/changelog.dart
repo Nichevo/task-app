@@ -14,6 +14,7 @@ const releases = [
     'On the left is what still needs a time. Drag a task or one of its steps onto a day to plan it; the label shows the time it gets and what it would run into. Drag a planned time to move it to another day, or back to the list to take it off.',
     'Drag the bottom edge of a planned time to make it longer. A long task takes the free time where you drop it, and the rest stays in the list to plan on another day.',
     'Plan my week suggests times for the whole week, to keep, change or try again. It leaves weekends and public holidays alone unless you turn on Days off too. Clear the plan takes the times still to come off the week, with Undo.',
+    'A click outside a menu closes it, also in the table and after a right-click. Before, only Escape or a choice did.',
     'Plan my day no longer plans the steps of a task that has a time on another day already, and the times it plans always reach your other devices.',
   ]),
   Release('1.17.0', 'December 2026', [

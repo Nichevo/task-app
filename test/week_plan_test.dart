@@ -320,6 +320,11 @@ void main() {
       expect(inWeek('2 h filled.'), findsOneWidget);
       await tester.tap(inWeek('Order seeds'), buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
+      await tester.tap(inWeek('2 h filled.'));
+      await tester.pumpAndSettle();
+      expect(find.text('Take this time off the plan'), findsNothing);
+      await tester.tap(inWeek('Order seeds'), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Take this time off the plan'));
       await tester.pumpAndSettle();
       expect(t.slots, isEmpty);

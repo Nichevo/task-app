@@ -469,6 +469,31 @@ void main() {
     expect(s.tableLook.cols.first, TableCol.title);
   }, variant: windows);
 
+  testWidgets('a click outside closes the Columns menu, and so does its button', (tester) async {
+    await open(tester);
+    final columns = find.text('Columns'), group = find.textContaining('Group by');
+    await tester.tap(columns);
+    await tester.pumpAndSettle();
+    expect(menuLine('Waiting on'), findsOneWidget);
+    // It stays open for more than one.
+    await tester.tap(menuLine('Waiting on'));
+    await tester.pumpAndSettle();
+    expect(menuLine('Waiting on'), findsOneWidget);
+    await tester.tapAt(tester.getBottomRight(find.byType(TablePage)) - const Offset(60, 60), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(menuLine('Waiting on'), findsNothing);
+    for (final shown in [true, false, true]) {
+      await tester.tap(columns);
+      await tester.pumpAndSettle();
+      expect(menuLine('Waiting on'), shown ? findsOneWidget : findsNothing);
+    }
+    // Another button closes it and opens its own.
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(menuLine('Waiting on'), findsNothing);
+    expect(menuLine('Category'), findsOneWidget);
+  }, variant: windows);
+
   testWidgets('Ctrl F searches the table and Ctrl C copies rows for Excel', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

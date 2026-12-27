@@ -901,6 +901,13 @@ class HomePageState extends State<HomePage> {
     if (_selectedId == null && _viewNow.value == DeskView.tasks) _goTo(v);
   }
 
+  /// Closes a menu or sheet of the page beside the sidebar. A click on that page does it by itself,
+  /// but what the page opens does not reach over the sidebar.
+  void _shutMenu() {
+    final top = _observer.top;
+    if (top is PopupRoute && top.barrierDismissible) _nav.maybePop();
+  }
+
   Widget _desk(BuildContext context) => FocusScope(
         node: _keys,
         autofocus: true,
@@ -908,11 +915,7 @@ class HomePageState extends State<HomePage> {
         child: TaskMenuHost(
           key: _menuHost,
           commands: _do,
-          // Here too: the menu's own keys would take the arrows first.
-          child: Focus(
-            canRequestFocus: false,
-            onKeyEvent: _onKey,
-            child: ListenableBuilder(
+          child: ListenableBuilder(
             listenable: Listenable.merge([store, _viewNow]),
             builder: (context, pages) => LayoutBuilder(builder: (context, box) {
               _deskWide = box.maxWidth >= _sidebarFrom;
@@ -922,16 +925,19 @@ class HomePageState extends State<HomePage> {
                 if (_sidebarOn) ...[
                   SizedBox(
                     width: DeskSidebar.width,
-                    child: DeskSidebar(
-                      store: store,
-                      view: _viewNow.value,
-                      category: _category,
-                      onView: _goTo,
-                      onCategory: (id) => _showOnly(category: id),
-                      onList: (l) => _showOnly(list: l),
-                      onFind: openCommandBox,
-                      onSettings: _openSettings,
-                      onHide: () => store.setSidebarHidden(true),
+                    child: Listener(
+                      onPointerDown: (_) => _shutMenu(),
+                      child: DeskSidebar(
+                        store: store,
+                        view: _viewNow.value,
+                        category: _category,
+                        onView: _goTo,
+                        onCategory: (id) => _showOnly(category: id),
+                        onList: (l) => _showOnly(list: l),
+                        onFind: openCommandBox,
+                        onSettings: _openSettings,
+                        onHide: () => store.setSidebarHidden(true),
+                      ),
                     ),
                   ),
                   const VerticalDivider(width: 1),
@@ -958,7 +964,6 @@ class HomePageState extends State<HomePage> {
               ],
               onDidRemovePage: (_) {},
             ),
-          ),
           ),
         ),
       );
@@ -2118,6 +2123,8 @@ class _ViewObserver extends NavigatorObserver {
   final ValueChanged<DeskView> onView;
   final _open = <Route<dynamic>>[];
   DeskView _last = DeskView.tasks;
+
+  Route<dynamic>? get top => _open.lastOrNull;
 
   void _tell() {
     final v = _open.reversed.map((r) => DeskView.byName(r.settings.name)).nonNulls.firstOrNull ?? DeskView.tasks;

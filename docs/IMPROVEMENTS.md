@@ -2252,4 +2252,10 @@ own `layoutDay`, so both show the same.
 - The hours are Settings' day, at least 52 pixels each, and fill the window when there is room. Time
   outside working hours and days off are shaded as on the Calendar.
 - Windows has only the synced work meetings, not the phone's calendar.
-- Tests: `test/week_plan_test.dart`.
+- **Menus that stayed open** (reported by the owner on 1.16.0): the right-click menu and the menus of
+  the table did not close on a click outside. `TaskMenuHost` had its `MenuAnchor` around the whole
+  page, and Flutter counts a click on what is in the anchor as one in the menu. The anchor is now an
+  empty box beside the page. The click still does its work, as in other Windows programs, except that
+  the button of the open menu only closes it. Menus and sheets that a page opens itself also close on
+  a click in the sidebar, which they do not cover.
+- Tests: `test/week_plan_test.dart`; the menus in `test/desktop_test.dart` and `test/table_test.dart`.
