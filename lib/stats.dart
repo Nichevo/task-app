@@ -4,13 +4,21 @@ import 'models.dart';
 /// Numbers for the Statistics page and widgets, worked out from the open tasks and the
 /// record of everything ticked off (which outlives the archive clean-up).
 class Stats {
-  Stats(this.data, this.now) : today = DateTime(now.year, now.month, now.day);
+  Stats(this.data, this.now, {this.category}) : today = DateTime(now.year, now.month, now.day);
 
   final AppData data;
+
+  /// Item 129: count only this category's tasks: an id, '' for the ones without; null = all.
+  final String? category;
   final DateTime now;
   final DateTime today;
 
-  Iterable<DoneRecord> get _done => data.done.values;
+  /// Whether tasks in [categoryId] count.
+  bool inCategory(String? categoryId) => category == null || (data.category(categoryId)?.id ?? '') == category;
+
+  Iterable<DoneRecord> get _done => data.done.values.where((r) => inCategory(r.categoryId));
+
+  Iterable<Task> get _active => data.active.where((t) => inCategory(t.categoryId));
 
   /// Completions since [from] (or all time when null).
   List<DoneRecord> doneSince(DateTime? from) =>
@@ -38,6 +46,40 @@ class Stats {
     return n;
   }
 
+  /// Item 129: the most days in a row there has been.
+  int get bestStreak {
+    final days = {for (final r in _done) dayOf(r.at)}.toList()..sort();
+    var best = 0, n = 0;
+    for (final (i, d) in days.indexed) {
+      n = i > 0 && daysBetween(days[i - 1], d) == 1 ? n + 1 : 1;
+      if (n > best) best = n;
+    }
+    return best;
+  }
+
+  /// The first of the last [days] days, today being the last one.
+  DateTime firstDay(int days) => addDays(today, 1 - days);
+
+  /// How many were ticked off in the [days] days before the last [days].
+  int doneBefore(int days) {
+    final to = firstDay(days), from = addDays(to, -days);
+    return _done.where((r) => !r.at.isBefore(from) && r.at.isBefore(to)).length;
+  }
+
+  /// The open task that has been overdue longest.
+  Task? get mostOverdue {
+    Task? most;
+    for (final t in _active) {
+      final due = t.dueAt;
+      if (due != null && due.isBefore(now) && (most == null || due.isBefore(most.dueAt!))) most = t;
+    }
+    return most;
+  }
+
+  /// The open tasks added longest ago.
+  List<Task> oldest(int count) =>
+      (_active.where((t) => !t.habit).toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt))).take(count).toList();
+
   /// Tasks ticked off in each of the last [weeks] weeks, oldest first (last entry = this week).
   List<(DateTime, int)> donePerWeek([int weeks = 12]) {
     final start = addDays(weekOf(now), -7 * (weeks - 1));
@@ -63,16 +105,16 @@ class Stats {
     return Duration(minutes: took[took.length ~/ 2]);
   }
 
-  int get openCount => data.tasksNotHabits.length;
+  int get openCount => _active.where((t) => !t.habit).length;
 
-  int get overdueCount => data.active.where((t) => t.dueAt != null && t.dueAt!.isBefore(now)).length;
+  int get overdueCount => _active.where((t) => t.dueAt != null && t.dueAt!.isBefore(now)).length;
 
   /// How many tasks were open at the end of each of the last [days] days, oldest first.
   List<int> openTrend([int days = 30]) {
     final result = <int>[];
     for (var i = days - 1; i >= 0; i--) {
       final end = addDays(today, 1 - i); // start of the next day
-      var n = data.active.where((t) => t.createdAt.isBefore(end)).length;
+      var n = _active.where((t) => !t.habit && t.createdAt.isBefore(end)).length;
       for (final r in _done) {
         final created = r.at.subtract(Duration(minutes: r.tookMinutes));
         if (created.isBefore(end) && !r.at.isBefore(end)) n++;
@@ -139,10 +181,11 @@ class Stats {
     final seen = <String>{};
     for (final t in data.allTasks) {
       seen.add(t.id);
-      out.add(AddedItem(t.id, t.createdAt, t.categoryId, t.source, t.closedAt));
+      // Habits aren't finished, so they don't count as open here either.
+      if (inCategory(t.categoryId) && !t.habit) out.add(AddedItem(t.id, t.createdAt, t.categoryId, t.source, t.closedAt));
     }
     data.done.forEach((id, r) {
-      if (!seen.contains(id)) out.add(AddedItem(id, r.createdAt, r.categoryId, r.source, r.at));
+      if (!seen.contains(id) && inCategory(r.categoryId)) out.add(AddedItem(id, r.createdAt, r.categoryId, r.source, r.at));
     });
     return out;
   }
@@ -160,7 +203,7 @@ class Stats {
     }
     for (final e in data.done.entries) {
       final r = e.value;
-      if (from != null && r.at.isBefore(from)) continue;
+      if (!inCategory(r.categoryId) || (from != null && r.at.isBefore(from))) continue;
       // Older records have no source; the task itself may still say.
       row(r.source ?? data.task(e.key)?.source).done += 1;
     }
@@ -175,20 +218,27 @@ class Stats {
     for (final e in data.done.entries) {
       final r = e.value;
       final series = r.series ?? data.task(e.key)?.seriesId;
-      if (series == null || !inPeriod(r.at)) continue;
+      if (series == null || !inPeriod(r.at) || !inCategory(r.categoryId)) continue;
       final sr = row(series);
       sr.done++;
       sr.missed += r.missed;
       sr.name ??= r.title;
     }
+    // Skips don't say which category they were in, so go by the series.
+    final here = category == null
+        ? null
+        : {
+            for (final t in data.allTasks) if (inCategory(t.categoryId)) t.series,
+            for (final r in _done) ?r.series,
+          };
     for (final k in data.skips.values) {
-      if (!inPeriod(k.at)) continue;
+      if (!inPeriod(k.at) || (here != null && !here.contains(k.series))) continue;
       final sr = row(k.series);
       sr.skipped++;
       sr.missed += k.missed;
     }
     // Open repeating tasks: cycles already gone by unticked count as missed now.
-    for (final t in data.active.where((t) => t.repeat != null)) {
+    for (final t in _active.where((t) => t.repeat != null)) {
       final r = row(t.series)..name = t.title;
       r.missed += missedCycles(t, now);
       r.open = true;
@@ -231,9 +281,10 @@ class Stats {
   /// Kanban numbers for the period from [from]; null when nothing has ever been on the board.
   KanbanStats? kanban(DateTime? from) {
     bool inPeriod(DateTime d) => from == null || !d.isBefore(from);
-    final tasks = data.allTasks.where((t) => t.moves.isNotEmpty).toList();
+    final tasks = data.allTasks.where((t) => t.moves.isNotEmpty && inCategory(t.categoryId)).toList();
     final known = {for (final t in tasks) t.id};
-    final gone = data.done.entries.where((e) => !known.contains(e.key) && e.value.stageMinutes != null);
+    final gone = data.done.entries
+        .where((e) => !known.contains(e.key) && e.value.stageMinutes != null && inCategory(e.value.categoryId));
     if (tasks.isEmpty && gone.isEmpty) return null;
 
     final spells = {for (final st in data.stages) st.id: <int>[]};
@@ -251,7 +302,7 @@ class Stats {
     // Item 56: checklist steps on the board, counted apart from tasks.
     final stepSpells = {for (final st in data.stages) st.id: <int>[]};
     var stepMoves = 0;
-    for (final t in data.allTasks) {
+    for (final t in data.allTasks.where((t) => inCategory(t.categoryId))) {
       for (final step in t.steps) {
         for (final s in moveStints(step.moves)) {
           if (s.end != null && inPeriod(s.end!)) stepSpells[s.stageId]?.add(s.end!.difference(s.start).inMinutes);
@@ -280,7 +331,7 @@ class Stats {
     final weeks = now.difference(start).inHours / (24 * 7);
 
     final longest = [
-      for (final t in data.active.where((t) => t.kanban))
+      for (final t in _active.where((t) => t.kanban))
         if ((data.stage(t.stageId), t.stageSince) case (final st?, final since?)) (t, st, now.difference(since)),
     ]..sort((x, y) => y.$3.compareTo(x.$3));
 

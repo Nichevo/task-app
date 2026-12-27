@@ -731,6 +731,15 @@ class AppStore extends ChangeNotifier {
     unawaited(saveDeviceSettings());
   }
 
+  /// Item 129: the cards left out of the Statistics page on a wide screen ([StatCard] names).
+  Set<String> statsHidden = {};
+
+  void toggleStatCard(String name) {
+    statsHidden.contains(name) ? statsHidden.remove(name) : statsHidden.add(name);
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
   /// Item 128: how the Table view looks on this device.
   TableLook tableLook = TableLook();
   bool _tableSet = false;
@@ -755,6 +764,7 @@ class AppStore extends ChangeNotifier {
         if (sidebarHidden) 'sidebarHidden': true,
         if (deskListShare != null) 'deskListShare': deskListShare,
         if (deskPanelShare != null) 'deskPanelShare': deskPanelShare,
+        if (statsHidden.isNotEmpty) 'statsHidden': statsHidden.toList(),
         if (_tableSet) 'table': tableLook.toJson(),
         if (panelStart != PanelView.agenda) 'panelStart': panelStart.name,
         if (panelRemember) 'panelRemember': true,
@@ -788,6 +798,7 @@ class AppStore extends ChangeNotifier {
     if (f is num) panelFraction = f.toDouble().clamp(panelMinFraction, panelMaxFraction);
     panelClosed = s['panelClosed'] == true;
     double? share(String key) => switch (s[key]) { final num n => n.toDouble().clamp(0.1, 0.8), _ => null };
+    statsHidden = {for (final x in s['statsHidden'] as List? ?? const []) '$x'};
     if (s['table'] case final Map table) {
       tableLook = TableLook.fromJson(table);
       _tableSet = true;
