@@ -1787,9 +1787,9 @@ class AppStore extends ChangeNotifier {
     changed(task: t);
   }
 
-  /// Gives [t] (or its [step]) a planned time.
-  TimeSlot planTime(Task t, DateTime start, int minutes, {TaskStep? step, int? gap, bool shared = false}) {
-    final s = TimeSlot.create(start, minutes, stepId: step?.id, gapAfter: gap, shared: shared);
+  /// Gives [t] (or its [step]) a planned time; with [part] there is more of it to plan.
+  TimeSlot planTime(Task t, DateTime start, int minutes, {TaskStep? step, int? gap, bool shared = false, bool part = false}) {
+    final s = TimeSlot.create(start, minutes, stepId: step?.id, gapAfter: gap, shared: shared)..part = part;
     t.slots.add(s);
     t.dayPlan = true;
     changed(task: t);
@@ -1803,6 +1803,8 @@ class AppStore extends ChangeNotifier {
       final s = TimeSlot.create(p.start, p.minutes, stepId: p.pick.step?.id)..part = p.more;
       p.pick.task.slots.add(s);
       p.pick.task.dayPlan = true;
+      // Item 130: or the copy of the task on another device wins, without its times.
+      p.pick.task.touch();
       out.add((p.pick.task, s));
     }
     changed(order: true);
@@ -1835,6 +1837,23 @@ class AppStore extends ChangeNotifier {
   void restoreSlot(Task t, TimeSlot s) {
     if (!t.slots.contains(s)) t.slots.add(s);
     changed(task: t);
+  }
+
+  /// Item 130: takes several planned times away at once, and [putBackPlanned] puts them back (undo).
+  void takePlanned(List<(Task, TimeSlot)> times) {
+    for (final (t, s) in times) {
+      t.slots.remove(s);
+      t.touch();
+    }
+    changed();
+  }
+
+  void putBackPlanned(List<(Task, TimeSlot)> times) {
+    for (final (t, s) in times) {
+      if (!t.slots.contains(s)) t.slots.add(s);
+      t.touch();
+    }
+    changed();
   }
 
   /// Ticks a block on the Day plan. A step's block ticks the step; a task's block ticks the task

@@ -189,6 +189,14 @@ class DayLayout {
   /// Minutes planned (overlaps counted once), hidden blocks included.
   int get plannedMinutes => _union([for (final b in blocks) Span(b.start, b.end)]);
 
+  /// Minutes taken by what is planned and by events, overlaps counted once; blocks that leave room
+  /// don't count.
+  int get filledMinutes => _union([
+        for (final b in blocks)
+          if (!b.shared) Span(b.start, b.end),
+        for (final e in events) Span(e.start, e.end),
+      ]);
+
   int get freeMinutes => free.fold(0, (a, s) => a + s.minutes);
 
   /// Time inside blocks that leave room, used by other blocks.
@@ -525,15 +533,15 @@ List<PlanLink> _links(AppData data, List<PlanBlock> shown) {
 }
 
 /// What is planned inside [band] (a block that leaves room) on its day: open blocks starting
-/// within its time, moved by [shift] when the band moves.
-List<PlanMove> insideBand(AppData data, PlanBlock band, Duration shift) => [
+/// within its time, moved along when the band moves to [start].
+List<PlanMove> insideBand(AppData data, PlanBlock band, DateTime start) => [
       for (final x in blocksOn(data, band.start))
         if (!identical(x.slot, band.slot) &&
             !x.shared &&
             x.slot.doneAt == null &&
             !x.start.isBefore(band.start) &&
             x.start.isBefore(band.end))
-          PlanMove(x.task, x.slot, x.start, x.start.add(shift)),
+          PlanMove(x.task, x.slot, x.start, start.add(x.start.difference(band.start))),
     ];
 
 /// What a time starting at [start] for [task] (or its [step]) would be too early for: each task
@@ -577,10 +585,12 @@ class PlanMove {
 /// [newStart] for [newMinutes]: each block that would now start before the end of the one in
 /// front (plus its gap) moves to just after it, in a chain, until a free stretch takes up the
 /// slack. Blocks that leave room, ticked blocks and steps inside [b] stay put; steps inside a
-/// moved task move with it. Earlier blocks never move.
+/// moved task move with it. Earlier blocks never move. On another day (item 130) it is what
+/// starts from [newStart] on there.
 List<PlanMove> pushAfter(AppData data, PlanBlock b, DateTime newStart, int newMinutes) {
   final s = data.dayPlan;
-  final day = b.start;
+  final day = newStart;
+  final from = _sameDay(newStart, b.start) ? b.start : newStart;
   final blocks = blocksOn(data, day).where((x) => !x.shared).toList();
   // Steps inside a task's time move with the task, so only outer blocks are pushed.
   final outer = <PlanBlock>[];
@@ -603,7 +613,7 @@ List<PlanMove> pushAfter(AppData data, PlanBlock b, DateTime newStart, int newMi
   final frame = insideOf.entries.where((e) => e.value.any(isB)).map((e) => e.key).firstOrNull;
   final pool = frame == null ? outer : insideOf[frame]!;
   final candidates = pool
-      .where((x) => !isB(x) && !mine.contains(x.slot) && x.slot.doneAt == null && !x.start.isBefore(b.start))
+      .where((x) => !isB(x) && !mine.contains(x.slot) && x.slot.doneAt == null && !x.start.isBefore(from))
       .toList()
     ..sort((a, c) => a.start.compareTo(c.start));
   var frontier = newStart.add(Duration(minutes: newMinutes + (b.slot.gapAfter ?? s.gapMinutes)));

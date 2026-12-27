@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -357,6 +359,9 @@ class TaskMenuHostState extends State<TaskMenuHost> {
   List<Widget> Function()? _lines;
   VoidCallback? _onClose;
 
+  /// Where the open menu is, and the place of the one that the click going on now has closed.
+  Offset? _at, _shut;
+
   bool get isOpen => _menu.isOpen;
 
   /// The tasks the menu is for.
@@ -378,9 +383,12 @@ class TaskMenuHostState extends State<TaskMenuHost> {
       });
 
   void _open(Offset at, VoidCallback? onClose, VoidCallback set) {
+    // A click on the button of the menu that was open only closes it.
+    if (_shut == at) return;
     // First, as closing the one that is open runs its own.
     if (_menu.isOpen) _menu.close();
     _onClose = onClose;
+    _at = at;
     setState(set);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -394,18 +402,34 @@ class TaskMenuHostState extends State<TaskMenuHost> {
   Widget build(BuildContext context) => ListenableBuilder(
         // The ticks in a menu that stays open.
         listenable: widget.commands.store,
-        builder: (context, child) => MenuAnchor(
-          controller: _menu,
-          style: taskMenuStyle,
-          onClose: () {
-            final then = _onClose;
-            _onClose = null;
-            then?.call();
-          },
-          menuChildren: _lines?.call() ?? widget.commands.menu(tasks, byKey: _byKey),
-          child: child,
+        builder: (context, child) => Stack(fit: StackFit.passthrough, alignment: Alignment.topLeft, children: [
+          child!,
+          // Beside the page, not around it: a click on what is in the anchor counts as one in the
+          // menu, and does not close it.
+          Positioned(
+            left: 0,
+            top: 0,
+            child: MenuAnchor(
+              controller: _menu,
+              style: taskMenuStyle,
+              onClose: () {
+                final then = _onClose;
+                _onClose = null;
+                then?.call();
+              },
+              menuChildren: _lines?.call() ?? widget.commands.menu(tasks, byKey: _byKey),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ]),
+        child: Listener(
+          // Comes before the menu closes.
+          onPointerDown: (e) => _shut = _menu.isOpen && e.buttons == kPrimaryButton ? _at : null,
+          // Once the click has done its work.
+          onPointerUp: (_) => scheduleMicrotask(() => _shut = null),
+          onPointerCancel: (_) => _shut = null,
+          child: _MenuScope(host: this, child: widget.child),
         ),
-        child: _MenuScope(host: this, child: widget.child),
       );
 }
 

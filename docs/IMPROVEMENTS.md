@@ -2223,3 +2223,39 @@ was.
   are only for late.
 - `lib/widgets/head_button.dart` has the buttons at the top of this page and the table.
 - Tests: `test/stats_board_test.dart`.
+
+### 130: the week planner (version 1.18.0)
+
+The third of the Windows screens the owner picked, on a computer only (`DeskView.week`, after Day
+plan; it goes with the Day plan tool of a focus mode). The page is `lib/screens/week_plan_page.dart`,
+what goes where is plain logic in `lib/week_plan.dart`, and each day is laid out by the Day plan's
+own `layoutDay`, so both show the same.
+
+- **To plan** (`weekTray`): every open task without a time from today on, or with only part of it
+  planned; the ones whose time went by come first, then by due date. What the Day plan leaves out
+  (hidden categories, the focus mode) stays out here too. Dropping a missed one moves its old time.
+- **Dropping** (`weekDrop`): something over two hours that doesn't fit is split when Settings allow
+  it: the part that fits before the next thing or the end of working hours goes there (`TimeSlot.part`),
+  and the rest stays in the list. Anything shorter goes whole and says what it runs into. Days that
+  are over take nothing.
+- **Moving and stretching** are `PlanActions` (`lib/widgets/plan_actions.dart`), taken out of the Day
+  plan page so both ask the same questions ("When a bar moves"). `pushAfter` and `insideBand` now work
+  across days.
+- **Plan my week** runs `planDay` for each day from today on, one after the other, so nothing is
+  planned twice. Days off only with "Days off too" (`planDaysOff`, synced). Suggestions go when the
+  view is left without Keep.
+- **Clear the plan** takes the times still to come (`clearableIn`): not what is ticked, over or linked
+  to a work meeting.
+- **Two fixes for Plan my day:** a task with a time of its own on another day is not planned again
+  through its steps, and tasks it plans are marked as changed, or the older copy on another device
+  could win the sync and the times were lost.
+- The hours are Settings' day, at least 52 pixels each, and fill the window when there is room. Time
+  outside working hours and days off are shaded as on the Calendar.
+- Windows has only the synced work meetings, not the phone's calendar.
+- **Menus that stayed open** (reported by the owner on 1.16.0): the right-click menu and the menus of
+  the table did not close on a click outside. `TaskMenuHost` had its `MenuAnchor` around the whole
+  page, and Flutter counts a click on what is in the anchor as one in the menu. The anchor is now an
+  empty box beside the page. The click still does its work, as in other Windows programs, except that
+  the button of the open menu only closes it. Menus and sheets that a page opens itself also close on
+  a click in the sidebar, which they do not cover.
+- Tests: `test/week_plan_test.dart`; the menus in `test/desktop_test.dart` and `test/table_test.dart`.

@@ -49,6 +49,7 @@ import 'starred_page.dart';
 import 'stats_page.dart';
 import 'table_page.dart';
 import 'task_page.dart';
+import 'week_plan_page.dart';
 import '../widgets/tag_widgets.dart';
 import '../tags.dart';
 import '../smart_lists.dart';
@@ -367,6 +368,11 @@ class HomePageState extends State<HomePage> {
       ));
 
   void openStats() => _openView(DeskView.stats, StatsPage(store: store));
+
+  /// Item 130: the week planner, on a computer.
+  void openWeekPlan([bool autoPlan = false]) => _openView(
+      DeskView.week,
+      WeekPlanPage(store: store, onDay: openDayPlan, onUndoable: _undoable, autoPlan: autoPlan));
 
   /// Item 102: the mode picker, from the Focus mode widget or quick settings tile.
   void openModeSheet() => showModeSheet(context, store);
@@ -869,6 +875,8 @@ class HomePageState extends State<HomePage> {
         openCalendar(null);
       case DeskView.dayPlan:
         openDayPlan();
+      case DeskView.week:
+        openWeekPlan();
       case DeskView.stats:
         openStats();
     }
@@ -893,6 +901,13 @@ class HomePageState extends State<HomePage> {
     if (_selectedId == null && _viewNow.value == DeskView.tasks) _goTo(v);
   }
 
+  /// Closes a menu or sheet of the page beside the sidebar. A click on that page does it by itself,
+  /// but what the page opens does not reach over the sidebar.
+  void _shutMenu() {
+    final top = _observer.top;
+    if (top is PopupRoute && top.barrierDismissible) _nav.maybePop();
+  }
+
   Widget _desk(BuildContext context) => FocusScope(
         node: _keys,
         autofocus: true,
@@ -900,11 +915,7 @@ class HomePageState extends State<HomePage> {
         child: TaskMenuHost(
           key: _menuHost,
           commands: _do,
-          // Here too: the menu's own keys would take the arrows first.
-          child: Focus(
-            canRequestFocus: false,
-            onKeyEvent: _onKey,
-            child: ListenableBuilder(
+          child: ListenableBuilder(
             listenable: Listenable.merge([store, _viewNow]),
             builder: (context, pages) => LayoutBuilder(builder: (context, box) {
               _deskWide = box.maxWidth >= _sidebarFrom;
@@ -914,16 +925,19 @@ class HomePageState extends State<HomePage> {
                 if (_sidebarOn) ...[
                   SizedBox(
                     width: DeskSidebar.width,
-                    child: DeskSidebar(
-                      store: store,
-                      view: _viewNow.value,
-                      category: _category,
-                      onView: _goTo,
-                      onCategory: (id) => _showOnly(category: id),
-                      onList: (l) => _showOnly(list: l),
-                      onFind: openCommandBox,
-                      onSettings: _openSettings,
-                      onHide: () => store.setSidebarHidden(true),
+                    child: Listener(
+                      onPointerDown: (_) => _shutMenu(),
+                      child: DeskSidebar(
+                        store: store,
+                        view: _viewNow.value,
+                        category: _category,
+                        onView: _goTo,
+                        onCategory: (id) => _showOnly(category: id),
+                        onList: (l) => _showOnly(list: l),
+                        onFind: openCommandBox,
+                        onSettings: _openSettings,
+                        onHide: () => store.setSidebarHidden(true),
+                      ),
                     ),
                   ),
                   const VerticalDivider(width: 1),
@@ -950,7 +964,6 @@ class HomePageState extends State<HomePage> {
               ],
               onDidRemovePage: (_) {},
             ),
-          ),
           ),
         ),
       );
@@ -1298,6 +1311,8 @@ class HomePageState extends State<HomePage> {
           Command(Icons.timer_outlined, 'Start the focus timer on ${t.title}', () => _do.focus(t), hint: 'F'),
         if (data.helperOn(Helper.planMyDay))
           Command(Icons.view_day_outlined, 'Plan my day', () => openDayPlan(null, true)),
+        if (data.helperOn(Helper.planMyDay) && modeNow.toolOn(ModeTool.dayPlan))
+          Command(Icons.view_week_outlined, 'Plan my week', () => openWeekPlan(true)),
         if (data.helperOn(Helper.projectTemplates))
           Command(Icons.add, 'New task from template', openNewFromTemplate),
         if (data.helperOn(Helper.wrapUp)) Command(Icons.nights_stay_outlined, 'Wrap up the day', openWrapUp),
@@ -2108,6 +2123,8 @@ class _ViewObserver extends NavigatorObserver {
   final ValueChanged<DeskView> onView;
   final _open = <Route<dynamic>>[];
   DeskView _last = DeskView.tasks;
+
+  Route<dynamic>? get top => _open.lastOrNull;
 
   void _tell() {
     final v = _open.reversed.map((r) => DeskView.byName(r.settings.name)).nonNulls.firstOrNull ?? DeskView.tasks;

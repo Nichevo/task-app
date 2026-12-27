@@ -158,6 +158,11 @@ void main() {
       // The menu stays open for another one.
       await tester.tap(line('Repeating tasks'));
       await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(1190, 890));
+      await tester.pumpAndSettle();
+      expect(line('Repeating tasks'), findsNothing);
+      await tester.tap(find.text('Choose cards'));
+      await tester.pumpAndSettle();
       expect(card(StatCard.repeats), findsNothing);
       expect(s.statsHidden, {'timing', 'repeats'});
       final other = AppStore();
