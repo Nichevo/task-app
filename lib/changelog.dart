@@ -9,6 +9,10 @@ class Release {
 }
 
 const releases = [
+  Release('1.17.1', 'December 2026', [
+    'Windows: an update from Settings now keeps the app open until the installer is really running. If Windows blocks the installer (Smart App Control stops apps that aren\'t signed), the box says so and nothing closes.',
+    'If an update stops part way, the old version opens again by itself, and the box says on the next start that the update didn\'t go through, and why.',
+  ]),
   Release('1.17.0', 'December 2026', [
     'Statistics on a wide screen now fills the window: six headline numbers across the top, then the charts and tables as cards in two to four columns. On a phone the page is as it was.',
     'See one category only: pick it at the top, or click it on the By category card, and every number and chart is about that category.',
