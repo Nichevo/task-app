@@ -49,6 +49,7 @@ import 'starred_page.dart';
 import 'stats_page.dart';
 import 'table_page.dart';
 import 'task_page.dart';
+import 'week_plan_page.dart';
 import '../widgets/tag_widgets.dart';
 import '../tags.dart';
 import '../smart_lists.dart';
@@ -367,6 +368,11 @@ class HomePageState extends State<HomePage> {
       ));
 
   void openStats() => _openView(DeskView.stats, StatsPage(store: store));
+
+  /// Item 130: the week planner, on a computer.
+  void openWeekPlan([bool autoPlan = false]) => _openView(
+      DeskView.week,
+      WeekPlanPage(store: store, onDay: openDayPlan, onUndoable: _undoable, autoPlan: autoPlan));
 
   /// Item 102: the mode picker, from the Focus mode widget or quick settings tile.
   void openModeSheet() => showModeSheet(context, store);
@@ -869,6 +875,8 @@ class HomePageState extends State<HomePage> {
         openCalendar(null);
       case DeskView.dayPlan:
         openDayPlan();
+      case DeskView.week:
+        openWeekPlan();
       case DeskView.stats:
         openStats();
     }
@@ -1298,6 +1306,8 @@ class HomePageState extends State<HomePage> {
           Command(Icons.timer_outlined, 'Start the focus timer on ${t.title}', () => _do.focus(t), hint: 'F'),
         if (data.helperOn(Helper.planMyDay))
           Command(Icons.view_day_outlined, 'Plan my day', () => openDayPlan(null, true)),
+        if (data.helperOn(Helper.planMyDay) && modeNow.toolOn(ModeTool.dayPlan))
+          Command(Icons.view_week_outlined, 'Plan my week', () => openWeekPlan(true)),
         if (data.helperOn(Helper.projectTemplates))
           Command(Icons.add, 'New task from template', openNewFromTemplate),
         if (data.helperOn(Helper.wrapUp)) Command(Icons.nights_stay_outlined, 'Wrap up the day', openWrapUp),

@@ -133,7 +133,7 @@ void main() {
     expect(tester.getRect(find.byType(KanbanPage)).left, DeskSidebar.width + 1);
     expect(s.deskView, 'board');
 
-    await ctrl(tester, LogicalKeyboardKey.digit8);
+    await ctrl(tester, LogicalKeyboardKey.digit9);
     expect(find.byType(StatsPage), findsOneWidget);
     expect(find.byType(KanbanPage), findsNothing);
 
