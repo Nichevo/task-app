@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'dart:io' show Directory, exit;
-import 'dart:ui' show AppExitResponse, AppExitType;
+import 'dart:io' show Directory, Process, ProcessSignal, exit, pid;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show ServicesBinding;
 
 import 'desktop.dart';
 import 'home_widgets.dart';
@@ -62,9 +61,15 @@ void main([List<String> args = const []]) {
       final u = Updater(dir: Directory(dir));
       u.save = () => store.saveForUpdate(u.newer?.version ?? 'update');
       u.close = () async {
-        // The usual way out, so Window Dock's list is tidied (onExitRequested); then for sure.
-        unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
-        await Future<void>.delayed(const Duration(seconds: 10));
+        // Item 126 fix (1.19.1): tidy Window Dock's list and the PC reminders, then end the
+        // process at once. Closing the usual way could crash in the Flutter engine while it shut
+        // down, and Windows then kept the crashed process, and its files, for its error report;
+        // the installer couldn't replace them. Everything is saved already.
+        try {
+          await Future.wait([?dock?.close(), ?pc?.close()]).timeout(const Duration(seconds: 3));
+        } catch (_) {}
+        Process.killPid(pid, ProcessSignal.sigkill);
+        await Future<void>.delayed(const Duration(seconds: 2));
         exit(0);
       };
       store.updater = u;

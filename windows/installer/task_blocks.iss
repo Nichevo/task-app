@@ -54,9 +54,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[InstallDelete]
-; Files from an older version that the new one no longer has.
-Type: filesandordirs; Name: "{app}\data"
+; No [InstallDelete] of {app}\data (1.19.1): it ran before the files were copied, and when an
+; update then stopped on a locked file, the rollback didn't bring the folder back, so the app
+; couldn't start. Old files that the new version no longer has do no harm.
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -93,8 +93,8 @@ begin
   Result := HasSwitch('/RELAUNCH');
 end;
 
-// A program that runs can't be opened for writing.
-function ExeFree(Path: String): Boolean;
+// A program that runs, or a DLL it has loaded, can't be opened for writing.
+function FileFree(Path: String): Boolean;
 var
   S: TFileStream;
 begin
@@ -108,16 +108,53 @@ begin
   end;
 end;
 
-// Waits up to [Seconds] for the app to close and its exe to be free.
+// The folder this installs into: the one the app asked for (/DIR), else the earlier install's,
+// else the default.
+function TargetDir: String;
+begin
+  Result := ExpandConstant('{param:DIR|}');
+  if Result = '' then
+    if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B6B4C-5B1A-4C7E-9E5D-3C2B7A0D9F41}_is1',
+      'Inno Setup: App Path', Result) then Result := '';
+  if Result = '' then Result := ExpandConstant('{localappdata}\Programs\{#AppName}');
+  Result := RemoveQuotes(Result);
+end;
+
+// Item 126 fix (1.19.1): every exe and DLL in the folder must be free, not only the exe and the
+// one-copy lock. An app that crashed while closing can be kept by Windows for its error report,
+// with its DLLs still loaded, after the lock is gone.
+function FolderFree(Dir: String): Boolean;
+var
+  F: TFindRec;
+begin
+  Result := FileFree(AddBackslash(Dir) + '{#AppExe}');
+  if not Result then Exit;
+  if FindFirst(AddBackslash(Dir) + '*.dll', F) then
+  try
+    repeat
+      if not FileFree(AddBackslash(Dir) + F.Name) then
+      begin
+        Log('Still in use: ' + F.Name);
+        Result := False;
+        Exit;
+      end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+// Waits up to [Seconds] for the app to close and its files to be free.
 function WaitForApp(Seconds: Integer): Boolean;
 var
   I: Integer;
-  Exe: String;
+  Dir: String;
 begin
-  Exe := ExpandConstant('{localappdata}\Programs\{#AppName}\{#AppExe}');
+  Dir := TargetDir;
+  Log('Waiting for the files in ' + Dir + ' to be free.');
   for I := 1 to Seconds * 4 do
   begin
-    if (not CheckForMutexes(InstanceMutex)) and ExeFree(Exe) then
+    if (not CheckForMutexes(InstanceMutex)) and FolderFree(Dir) then
     begin
       Result := True;
       Exit;

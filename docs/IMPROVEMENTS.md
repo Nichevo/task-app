@@ -2177,6 +2177,21 @@ has no exception for one app). An Inno Setup installer is two programs: the one 
 - The installer also removes the "Task Blocks" value under HKCU `...\CurrentVersion\Run` on
   uninstall (for reminders, 1.19.0), and its "Task Blocks is open" message mentions Quit by the clock.
 
+#### Item 126 fix 2 (version 1.19.1): an update that left an app that wouldn't open
+
+The update from 1.18.1 to 1.19.0 on the owner's PC: the old app crashed in flutter_windows.dll while
+closing the usual way (`exitApplication`), and Windows kept the crashed process for its error report,
+with its DLLs loaded, after the one-copy lock was gone. The installer's wait only looked at the lock
+and at an exe in the default folder (not the one being updated), so it went ahead, stopped on a
+locked DLL ("Access is denied", silent mode cancels), and rolled back. `[InstallDelete]` had removed
+`{app}\data` before copying and the rollback didn't restore it, so the app quit at once.
+
+- The app now ends its own process (`Process.killPid`) after saving and closing Window Dock's list
+  and the PC reminders, instead of closing the usual way.
+- The installer waits until the exe and every DLL in the folder it installs into (`/DIR`, else the
+  earlier install's, else the default) can be opened for writing, up to 60 seconds.
+- No `[InstallDelete]` any more. `tool/update_check.ps1` checks `data\flutter_assets` after an update.
+
 ### 127: more than one month on the computer calendar, with light lines (version 1.15.3)
 
 The owner found the Windows calendar showed one small month in a big window and was hard to read.
