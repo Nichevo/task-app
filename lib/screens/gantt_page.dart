@@ -9,6 +9,7 @@ import '../holidays.dart';
 import '../models.dart';
 import '../store.dart';
 import '../widgets/burn_down_chart.dart';
+import '../widgets/mouse_drag.dart';
 import '../widgets/takes_dialog.dart';
 import '../widgets/timing_sheet.dart';
 import 'plan_back_page.dart';
@@ -903,15 +904,9 @@ class _GanttPageState extends State<GanttPage> {
       children.add(Positioned(
         left: left + _dayW / 2 - 10,
         top: 12,
-        child: GestureDetector(
+        child: _barDrag(
+          t,
           onTap: () => _tapBar(t, node),
-          onLongPressStart: (_) => setState(() {
-            _dragId = t.id;
-            _dragDx = 0;
-            _dragEnd = false;
-          }),
-          onLongPressMoveUpdate: (d) => setState(() => _dragDx = d.offsetFromOrigin.dx),
-          onLongPressEnd: (_) => _endDrag(t),
           child: Transform.rotate(
             angle: pi / 4,
             child: Container(
@@ -929,15 +924,9 @@ class _GanttPageState extends State<GanttPage> {
         top: 10,
         width: w,
         height: 24,
-        child: GestureDetector(
+        child: _barDrag(
+          t,
           onTap: () => _tapBar(t, node),
-          onLongPressStart: (_) => setState(() {
-            _dragId = t.id;
-            _dragDx = 0;
-            _dragEnd = false;
-          }),
-          onLongPressMoveUpdate: (d) => setState(() => _dragDx = d.offsetFromOrigin.dx),
-          onLongPressEnd: (_) => _endDrag(t),
           child: Tooltip(
             message: [
               t.title,
@@ -986,15 +975,9 @@ class _GanttPageState extends State<GanttPage> {
           top: 6,
           width: 22,
           height: 32,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onLongPressStart: (_) => setState(() {
-              _dragId = t.id;
-              _dragDx = 0;
-              _dragEnd = true;
-            }),
-            onLongPressMoveUpdate: (d) => setState(() => _dragDx = d.offsetFromOrigin.dx),
-            onLongPressEnd: (_) => _endDrag(t),
+          child: _barDrag(
+            t,
+            end: true,
             child: Center(
               child: Container(
                 width: 4,
@@ -1136,6 +1119,31 @@ class _GanttPageState extends State<GanttPage> {
           ),
         ),
     ]);
+  }
+
+  /// [child] moves the bar of [t], or changes its length from the right [end]: a finger holds it
+  /// first, a mouse just drags.
+  Widget _barDrag(Task t, {bool end = false, VoidCallback? onTap, required Widget child}) {
+    void start() => setState(() {
+          _dragId = t.id;
+          _dragDx = 0;
+          _dragEnd = end;
+        });
+    void move(double dx) => setState(() => _dragDx = dx);
+    return MouseDrag(
+      axis: Axis.horizontal,
+      onStart: start,
+      onMove: move,
+      onEnd: () => _endDrag(t),
+      child: GestureDetector(
+        behavior: end ? HitTestBehavior.opaque : null,
+        onTap: onTap,
+        onLongPressStart: (_) => start(),
+        onLongPressMoveUpdate: (d) => move(d.offsetFromOrigin.dx),
+        onLongPressEnd: (_) => _endDrag(t),
+        child: child,
+      ),
+    );
   }
 
   Future<void> _endDrag(Task t) async {

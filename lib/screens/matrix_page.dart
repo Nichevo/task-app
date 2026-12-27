@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models.dart';
 import '../store.dart';
 import '../task_list.dart';
+import '../widgets/mouse_drag.dart';
 import '../widgets/task_colors.dart';
 import '../widgets/task_menu.dart';
 import 'settings_page.dart' show askText;
@@ -310,7 +311,7 @@ class _MatrixPageState extends State<MatrixPage> {
                 ? Center(child: Text('Nothing here', style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)))
                 : ListView(padding: const EdgeInsets.fromLTRB(6, 0, 6, 6), children: [
                     for (final t in tasks)
-                      LongPressDraggable<Task>(
+                      HoldDraggable<Task>(
                         data: t,
                         feedback: Material(
                           elevation: 6,

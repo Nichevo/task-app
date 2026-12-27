@@ -7,6 +7,7 @@ import 'package:task_blocks/home_widgets.dart';
 import 'package:task_blocks/main.dart';
 import 'package:task_blocks/models.dart';
 import 'package:task_blocks/store.dart';
+import 'package:task_blocks/widgets/mouse_drag.dart';
 
 DateTime at(int h, [int m = 0, int day = 16]) => DateTime(2026, 11, day, h, m);
 
@@ -94,9 +95,9 @@ void main() {
     await tester.pumpWidget(TaskApp(store: s));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byType(LongPressDraggable<TrayItem>), findsWidgets);
+    expect(find.byType(HoldDraggable<TrayItem>), findsWidgets);
     s.showPanel(PanelView.agenda);
     await tester.pumpAndSettle();
-    expect(find.byType(LongPressDraggable<TrayItem>), findsNothing);
+    expect(find.byType(HoldDraggable<TrayItem>), findsNothing);
   });
 }

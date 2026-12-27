@@ -9,6 +9,11 @@ class Release {
 }
 
 const releases = [
+  Release('1.19.2', 'December 2026', [
+    'With a mouse, things now move as soon as you drag them, without holding first: tasks in the list, the Matrix, the Calendar and the Day plan, blocks on the Day plan, bars on the Gantt chart, and your lists in the sidebar. A finger still holds first, so it can scroll and swipe.',
+    'A click that slips a few pixels now counts as a click everywhere you can drag, also on the board and in the week planner.',
+    'On a computer, dragging a task sideways in the list no longer ticks it off or deletes it. Use its tick box, the right-click menu or the keys.',
+  ]),
   Release('1.19.1', 'December 2026', [
     'Windows: an update could stop half way and leave an app that wouldn\'t open. The app now ends at once when the update starts instead of closing the usual way, which could crash, and the installer waits until none of its files are in use and no longer removes anything before copying.',
   ]),

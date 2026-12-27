@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../screens/smart_list_page.dart';
 import '../smart_lists.dart';
 import '../store.dart';
+import 'mouse_drag.dart';
 
 /// Item 114 (11): the ☰ menu: all tasks, starred, my lists and the views.
 class SmartListDrawer extends StatelessWidget {
@@ -74,7 +75,7 @@ class SmartListDrawer extends StatelessWidget {
                       title: Text(l.name),
                       subtitle: Text(describeSmartList(l, data), maxLines: 1, overflow: TextOverflow.ellipsis),
                       selected: active?.id == l.id,
-                      trailing: ReorderableDelayedDragStartListener(
+                      trailing: HoldDragStart(
                         index: i,
                         child: Text('${open.where((t) => passesSmartList(t, l, data, now)).length}'),
                       ),

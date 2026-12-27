@@ -14,6 +14,7 @@ import '../store.dart';
 import '../tags.dart';
 import '../widgets/day_plan_add.dart';
 import '../widgets/mode_chip.dart' show modeIcon, showModeSheet;
+import '../widgets/mouse_drag.dart';
 import '../widgets/plan_actions.dart';
 import '../widgets/plan_time_sheet.dart';
 import '../widgets/tag_widgets.dart' show TagFilterChip;
@@ -156,7 +157,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
     );
   }
 
-  // A block being moved (press and hold) or stretched (bottom edge), and by how far.
+  // A block being moved (press and hold, or the mouse) or stretched (bottom edge), and by how far.
   PlanBlock? _moving;
   PlanBlock? _resizing;
   double _dy = 0;
@@ -1196,7 +1197,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
         _resizing = null;
       });
 
-  /// Taps, press-and-hold to move, and the handle along the bottom edge to stretch. The handle
+  /// Taps, press-and-hold to move (a mouse just drags), and the handle along the bottom edge to stretch. The handle
   /// stretches whether it is dragged straight away or held first, so holding near the bottom
   /// never moves the block by mistake (1.12.6). 1.12.8: a tap opens the task to edit it; the ⋮
   /// on the block (or a right click) has the Day plan's own choices.
@@ -1204,7 +1205,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
     final stretchable = canStretch(b, hh);
     final zone = stretchHandleHeight(hh);
     final active = _isDragged(_resizing, b);
-    return GestureDetector(
+    final held = GestureDetector(
       onTap: () => _openTask(b),
       onSecondaryTap: () => _blockMenu(b),
       onLongPressStart: (d) => stretchable && d.localPosition.dy >= hh - zone ? _startStretch(b) : _startMove(b),
@@ -1230,6 +1231,13 @@ class _DayPlanPageState extends State<DayPlanPage> {
             ),
           ),
       ]),
+    );
+    return MouseDrag(
+      axis: Axis.vertical,
+      onStart: () => _startMove(b),
+      onMove: _dragTo,
+      onEnd: () => _endDrag(b),
+      child: held,
     );
   }
 
@@ -1633,7 +1641,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
                 ),
             ]),
           );
-    return LongPressDraggable<TrayItem>(
+    return HoldDraggable<TrayItem>(
       data: i,
       feedback: Material(
         color: Colors.transparent,

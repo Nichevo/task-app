@@ -12,6 +12,7 @@ import '../models.dart';
 import '../store.dart';
 import '../week_plan.dart';
 import '../widgets/head_button.dart';
+import '../widgets/mouse_drag.dart';
 import '../widgets/plan_actions.dart';
 import '../widgets/plan_time_sheet.dart';
 import '../widgets/task_colors.dart';
@@ -582,7 +583,7 @@ class _WeekPlanPageState extends State<WeekPlanPage> {
       child: TaskMenuArea(
         task: i.task,
         child: LayoutBuilder(
-          builder: (context, box) => Draggable<Object>(
+          builder: (context, box) => SlipDraggable<Object>(
             data: i,
             maxSimultaneousDrags: 1,
             dragAnchorStrategy: _anchor,
@@ -955,7 +956,7 @@ class _WeekPlanPageState extends State<WeekPlanPage> {
         Positioned.fill(
           child: GestureDetector(
             onSecondaryTapUp: (d) => TaskMenuHost.maybeOf(context)?.openLines(() => _lines(b), d.globalPosition),
-            child: Draggable<Object>(
+            child: SlipDraggable<Object>(
               data: b,
               maxSimultaneousDrags: b.done ? 0 : 1,
               dragAnchorStrategy: _anchor,
