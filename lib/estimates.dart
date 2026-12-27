@@ -49,11 +49,12 @@ class EstimateStats {
   final List<EstimateMiss> misses;
 }
 
-EstimateStats estimateStats(AppData data, DateTime now, {int days = 60}) {
+/// Item 129: with [of], only the tasks in the categories it says yes to.
+EstimateStats estimateStats(AppData data, DateTime now, {int days = 60, bool Function(String? categoryId)? of}) {
   final from = now.subtract(Duration(days: days));
   final recs = [
     for (final r in data.done.values)
-      if (r.at.isAfter(from) && (r.estMinutes ?? 0) > 0 && (r.actMinutes ?? 0) > 0) r,
+      if (r.at.isAfter(from) && (r.estMinutes ?? 0) > 0 && (r.actMinutes ?? 0) > 0 && (of?.call(r.categoryId) ?? true)) r,
   ];
   double? ratioOf(Iterable<DoneRecord> rs) {
     final est = rs.fold(0, (a, r) => a + r.estMinutes!);

@@ -233,7 +233,8 @@ class TaskCommands {
   static String _shortDay(DateTime d) => DateFormat('EEE d').format(d);
 }
 
-final _menuStyle = MenuStyle(
+/// The look of the menus of tasks and of the buttons at the top of a view.
+final taskMenuStyle = MenuStyle(
   padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
   shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(9))),
 );
@@ -271,7 +272,7 @@ class MenuMore extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SubmenuButton(
         style: MenuLine.styleOf(context),
-        menuStyle: _menuStyle,
+        menuStyle: taskMenuStyle,
         leadingIcon: Icon(icon, size: 18),
         menuChildren: children,
         child: Text(label),
@@ -395,7 +396,7 @@ class TaskMenuHostState extends State<TaskMenuHost> {
         listenable: widget.commands.store,
         builder: (context, child) => MenuAnchor(
           controller: _menu,
-          style: _menuStyle,
+          style: taskMenuStyle,
           onClose: () {
             final then = _onClose;
             _onClose = null;

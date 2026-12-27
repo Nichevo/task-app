@@ -8,6 +8,10 @@ import '../modes.dart';
 import '../stats.dart';
 import '../store.dart';
 import '../task_list.dart' show describeMinutes;
+import '../widgets/head_button.dart';
+import '../widgets/task_menu.dart' show choiceLines;
+import 'stats_board.dart';
+import 'task_page.dart';
 
 /// How things are going: done per week, on-time share, time to finish, open trend,
 /// per-category totals and the streak.
@@ -32,7 +36,71 @@ class _StatsPageState extends State<StatsPage> {
   DateTime? get _from => _days == null ? null : DateTime.now().subtract(Duration(days: _days!));
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+      builder: (context, box) => box.maxWidth >= StatsBoard.from ? _wide(box.maxWidth) : _narrow(context));
+
+  /// Item 129: on a wide screen, everything as cards in columns, for all categories or one.
+  Widget _wide(double width) => ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) {
+          final store = widget.store, data = store.data;
+          if (_chartCategory case final id? when id.isNotEmpty && data.category(id) == null) _chartCategory = null;
+          final compact = width < 1100;
+          return Scaffold(
+            appBar: AppBar(
+              title: Row(children: [
+                const Text('Statistics'),
+                const SizedBox(width: 20),
+                Flexible(
+                  child: SegmentedButton<int?>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: [for (final e in _periods.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+                    selected: {_days},
+                    onSelectionChanged: (v) => setState(() => _days = v.single),
+                  ),
+                ),
+              ]),
+              actions: [
+                if (data.categories.isNotEmpty)
+                  HeadMenu(
+                    icon: Icons.folder_outlined,
+                    label: switch (_chartCategory) {
+                      null => 'All categories',
+                      '' => 'No category',
+                      final id => data.category(id)!.name,
+                    },
+                    compact: compact && _chartCategory == null,
+                    lines: choiceLines([
+                      for (final (id, name) in [(null, 'All categories'), for (final c in data.categories) (c.id, c.name), ('', 'No category')])
+                        (name, _chartCategory == id, () => setState(() => _chartCategory = id), hint: ''),
+                    ]),
+                  ),
+                HeadMenu(
+                  icon: Icons.dashboard_customize_outlined,
+                  label: 'Choose cards',
+                  compact: compact,
+                  lines: choiceLines(stay: true, [
+                    for (final c in StatCard.values)
+                      (c.label, !store.statsHidden.contains(c.name), () => store.toggleStatCard(c.name), hint: ''),
+                  ]),
+                ),
+                const SizedBox(width: 6),
+              ],
+            ),
+            body: StatsBoard(
+              store: store,
+              days: _days,
+              category: _chartCategory,
+              onCategory: (id) => setState(() => _chartCategory = id),
+              onOpen: (t) =>
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskPage(store: store, task: t))),
+            ),
+          );
+        },
+      );
+
+  Widget _narrow(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
@@ -121,87 +189,12 @@ class _StatsPageState extends State<StatsPage> {
 
   /// Item 102: time in each focus mode and what got done in it.
   List<Widget> _modes(BuildContext context, DateTime? from) {
-    final data = widget.store.data;
-    if (data.modes.isEmpty && data.modeLog.isEmpty) return [];
-    final now = DateTime.now();
-    final m = modeStats(data, now, since: from);
-    final total = m.totalMinutes;
-    if (total == 0) return [];
-    final hint = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
-    String name(String id) => id == everythingId ? 'Everything' : data.mode(id)?.name ?? 'A deleted mode';
-    Color colour(String id) => Color(id == everythingId ? 0xFF7FA3A3 : data.mode(id)?.colour ?? 0xFF9E9E9E);
-    String hours(int minutes) => minutes < 60 ? '$minutes min' : '${(minutes / 60).toStringAsFixed(minutes < 600 ? 1 : 0)} h';
-    final rows = m.minutes.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    final ranked = [
-      for (final e in rows)
-        if (e.key != everythingId && m.perHour(e.key) != null) (e.key, m.perHour(e.key)!),
-    ]..sort((a, b) => b.$2.compareTo(a.$2));
-    final facts = <String>[
-      if (rows.where((e) => e.key != everythingId).firstOrNull case final top?)
-        'Most time in a mode: ${name(top.key)}, ${(top.value * 100 / total).round()}% of the time.',
-      if (ranked.isNotEmpty && ranked.first.$2 > 0)
-        'Most done per hour in ${name(ranked.first.$1)}: ${ranked.first.$2.toStringAsFixed(1)} tasks an hour.',
-      if (m.outside > 0)
-        '${m.outside} task${m.outside == 1 ? '' : 's'} from hidden categories got done because ${m.outside == 1 ? 'it' : 'they'} broke through.',
-      '${m.switches} change${m.switches == 1 ? '' : 's'} of mode, ${m.byHand} picked by hand.',
-      if (m.peeks > 0) 'Peeked at everything ${m.peeks} time${m.peeks == 1 ? '' : 's'}.',
-    ];
+    final body = modeStatsBody(context, widget.store.data, from);
     return [
-      _heading(context, 'Focus modes', 'Time in each mode (while it was in force, app open or not) and tasks ticked off in it'),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          height: 18,
-          child: Row(children: [
-            for (final e in rows)
-              if (e.value > 0) Expanded(flex: e.value, child: Container(color: colour(e.key))),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 8),
-      Table(
-        columnWidths: const {0: FlexColumnWidth(2), 1: FlexColumnWidth(1.1), 2: FlexColumnWidth(0.8), 3: FlexColumnWidth(1)},
-        children: [
-          TableRow(children: [
-            Text('Mode', style: hint),
-            Text('Time', style: hint),
-            Text('Done', style: hint, textAlign: TextAlign.right),
-            Text('Per hour', style: hint, textAlign: TextAlign.right),
-          ]),
-          for (final e in rows)
-            TableRow(children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(children: [
-                  Container(width: 10, height: 10, decoration: BoxDecoration(color: colour(e.key), borderRadius: BorderRadius.circular(3))),
-                  const SizedBox(width: 6),
-                  Flexible(child: Text(name(e.key), overflow: TextOverflow.ellipsis)),
-                ]),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text('${hours(e.value)} · ${(e.value * 100 / total).round()}%'),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text('${m.done[e.key] ?? 0}', textAlign: TextAlign.right),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text(m.perHour(e.key)?.toStringAsFixed(1) ?? '–', textAlign: TextAlign.right),
-              ),
-            ]),
-        ],
-      ),
-      const SizedBox(height: 8),
-      for (final f in facts)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('•  '),
-            Expanded(child: Text(f)),
-          ]),
-        ),
+      if (body.isNotEmpty) ...[
+        _heading(context, 'Focus modes', modeStatsNote),
+        ...body,
+      ],
     ];
   }
 
@@ -554,6 +547,92 @@ class _StatsPageState extends State<StatsPage> {
       );
 
   static String _describe(Duration d) => describeSpan(d);
+}
+
+const modeStatsNote = 'Time in each mode (while it was in force, app open or not) and tasks ticked off in it';
+
+/// Item 102: the time in each focus mode and what got done in it; empty when there is nothing yet.
+List<Widget> modeStatsBody(BuildContext context, AppData data, DateTime? from) {
+  if (data.modes.isEmpty && data.modeLog.isEmpty) return [];
+  final now = DateTime.now();
+  final m = modeStats(data, now, since: from);
+  final total = m.totalMinutes;
+  if (total == 0) return [];
+  final hint = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
+  String name(String id) => id == everythingId ? 'Everything' : data.mode(id)?.name ?? 'A deleted mode';
+  Color colour(String id) => Color(id == everythingId ? 0xFF7FA3A3 : data.mode(id)?.colour ?? 0xFF9E9E9E);
+  String hours(int minutes) => minutes < 60 ? '$minutes min' : '${(minutes / 60).toStringAsFixed(minutes < 600 ? 1 : 0)} h';
+  final rows = m.minutes.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  final ranked = [
+    for (final e in rows)
+      if (e.key != everythingId && m.perHour(e.key) != null) (e.key, m.perHour(e.key)!),
+  ]..sort((a, b) => b.$2.compareTo(a.$2));
+  final facts = <String>[
+    if (rows.where((e) => e.key != everythingId).firstOrNull case final top?)
+      'Most time in a mode: ${name(top.key)}, ${(top.value * 100 / total).round()}% of the time.',
+    if (ranked.isNotEmpty && ranked.first.$2 > 0)
+      'Most done per hour in ${name(ranked.first.$1)}: ${ranked.first.$2.toStringAsFixed(1)} tasks an hour.',
+    if (m.outside > 0)
+      '${m.outside} task${m.outside == 1 ? '' : 's'} from hidden categories got done because ${m.outside == 1 ? 'it' : 'they'} broke through.',
+    '${m.switches} change${m.switches == 1 ? '' : 's'} of mode, ${m.byHand} picked by hand.',
+    if (m.peeks > 0) 'Peeked at everything ${m.peeks} time${m.peeks == 1 ? '' : 's'}.',
+  ];
+  return [
+    ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        height: 18,
+        child: Row(children: [
+          for (final e in rows)
+            if (e.value > 0) Expanded(flex: e.value, child: Container(color: colour(e.key))),
+        ]),
+      ),
+    ),
+    const SizedBox(height: 8),
+    Table(
+      columnWidths: const {0: FlexColumnWidth(2), 1: FlexColumnWidth(1.1), 2: FlexColumnWidth(0.8), 3: FlexColumnWidth(1)},
+      children: [
+        TableRow(children: [
+          Text('Mode', style: hint),
+          Text('Time', style: hint),
+          Text('Done', style: hint, textAlign: TextAlign.right),
+          Text('Per hour', style: hint, textAlign: TextAlign.right),
+        ]),
+        for (final e in rows)
+          TableRow(children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Container(width: 10, height: 10, decoration: BoxDecoration(color: colour(e.key), borderRadius: BorderRadius.circular(3))),
+                const SizedBox(width: 6),
+                Flexible(child: Text(name(e.key), overflow: TextOverflow.ellipsis)),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text('${hours(e.value)} · ${(e.value * 100 / total).round()}%'),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text('${m.done[e.key] ?? 0}', textAlign: TextAlign.right),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text(m.perHour(e.key)?.toStringAsFixed(1) ?? '–', textAlign: TextAlign.right),
+            ),
+          ]),
+      ],
+    ),
+    const SizedBox(height: 8),
+    for (final f in facts)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('•  '),
+          Expanded(child: Text(f)),
+        ]),
+      ),
+  ];
 }
 
 /// A rough length of time: "40 min", "5 hours", "9 days", "3 weeks".

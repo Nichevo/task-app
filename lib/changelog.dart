@@ -9,6 +9,13 @@ class Release {
 }
 
 const releases = [
+  Release('1.17.0', 'December 2026', [
+    'Statistics on a wide screen now fills the window: six headline numbers across the top, then the charts and tables as cards in two to four columns. On a phone the page is as it was.',
+    'See one category only: pick it at the top, or click it on the By category card, and every number and chart is about that category.',
+    'New there: your best streak, how the last days compare with the ones before, open tasks as a line, the tasks that wait longest, and what a bar stands for when you point at it.',
+    'Choose cards takes out the ones you do not need, on this device. Click a task on a card to open it.',
+    'Habits no longer count in the charts of open tasks, so they match the number of open tasks.',
+  ]),
   Release('1.16.0', 'December 2026', [
     'New on a computer: a Table view, second in the sidebar (Ctrl 2; the views below it moved down one number). Every open task is a row, with its category, due date, board stage, length, steps, tags and more in columns.',
     'Change things right in the table: click a category, date, stage or tag to pick another, and click a name or a length twice to type over it. Enter saves and goes to the next row, Tab to the next cell, and Ctrl Z takes a change back.',

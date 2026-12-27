@@ -13,6 +13,7 @@ import '../smart_lists.dart';
 import '../store.dart';
 import '../task_list.dart';
 import '../task_table.dart';
+import '../widgets/head_button.dart';
 import '../widgets/smart_list_drawer.dart' show SmartListChip;
 import '../widgets/tag_widgets.dart';
 import '../widgets/task_block.dart' show dateTimeFmt;
@@ -643,28 +644,8 @@ class _TablePageState extends State<TablePage> {
     final scheme = Theme.of(context).colorScheme;
     final shown = _lines.fold(0, (n, l) => n + (l is TableRows ? l.tasks.length : _look.group == TableGroup.nothing ? 1 : 0));
     final all = tableTasks(data, now).length;
-    Widget tool(IconData icon, String label, String? tip, void Function(Offset below) run) => Builder(
-          builder: (c) {
-            void press() => run((c.findRenderObject()! as RenderBox).localToGlobal(Offset(0, c.size!.height)));
-            return width < 760
-                ? IconButton(tooltip: tip ?? label, icon: Icon(icon), onPressed: press)
-                : Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: scheme.onSurface,
-                        side: BorderSide(color: scheme.outlineVariant),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      icon: Icon(icon, size: 18),
-                      label: Text(label),
-                      onPressed: press,
-                    ),
-                  );
-          },
-        );
+    Widget tool(IconData icon, String label, String? tip, void Function(Offset below) run) =>
+        HeadButton(icon: icon, label: label, tooltip: tip, compact: width < 760, onPressed: run);
     return AppBar(
       title: _searching
           ? TextField(

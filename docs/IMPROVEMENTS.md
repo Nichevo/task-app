@@ -2202,3 +2202,24 @@ a full Statistics page, a week planner, reminders on Windows. This is the first.
 - **Excel:** `lib/xlsx.dart` writes the file itself (one sheet, bold frozen heading, filter
   buttons, dates as dates, lengths in minutes), so there is no new package.
 - Tests: `test/table_test.dart`. The file was opened with openpyxl and LibreOffice, not with Excel.
+
+### 129: the full Statistics page in columns (version 1.17.0)
+
+The second of the Windows screens the owner picked. From 900 wide (a computer, or a tablet on its
+side) the page is `StatsBoard` in `lib/screens/stats_board.dart`; under that it is the one column it
+was.
+
+- **Cards** (`StatCard`) sit in 2, 3 (from 1080) or 4 columns (from 1750), each row as high as its
+  highest card. A card with nothing to show yet stays out. "Choose cards" keeps the ones taken out in
+  `AppStore.statsHidden`, a device setting. Tables show six rows until "Show all".
+- **One category:** `Stats` takes a `category` and then every number is only about its tasks. Skipped
+  repeats don't store a category, so they go by their series. By category and Focus modes are left
+  out while one is picked.
+- **Periods** are whole days with today as the last one, so the tiles and the charts count the same
+  tasks. New: `bestStreak`, `doneBefore`, `mostOverdue`, `oldest`.
+- **Habits** no longer count in `added`, `addedVsDone` and `openTrend` (also on a phone and in the side
+  panel), as the number of open tasks leaves them out too.
+- **Colours** (`_Ink`) were checked for colour blindness and contrast, light and dark; red and amber
+  are only for late.
+- `lib/widgets/head_button.dart` has the buttons at the top of this page and the table.
+- Tests: `test/stats_board_test.dart`.
