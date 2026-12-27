@@ -43,6 +43,12 @@ class PcWindow extends ChangeNotifier {
   /// Shows the window in front of the others.
   Future<void> front() => _ask<Object>('front');
 
+  /// Item 133: puts text on the clipboard with its headings, lists and tables, and as plain [text]
+  /// for what doesn't take those. [html] is in the clipboard's own form (clipboardHtml). False when
+  /// it couldn't.
+  static Future<bool> copyFormatted(Uint8List html, String text) async =>
+      await _ask<bool>('copy', {'html': html, 'text': text}) ?? false;
+
   static Future<T?> _ask<T>(String what, [Object? value]) async {
     try {
       return await _channel.invokeMethod<T>(what, value);

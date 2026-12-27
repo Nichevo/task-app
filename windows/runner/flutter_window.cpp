@@ -4,6 +4,7 @@
 
 #include <optional>
 
+#include "clipboard.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "single_instance.h"
 #include "window_place.h"
@@ -45,6 +46,8 @@ bool FlutterWindow::OnCreate() {
           waiting.swap(pending_links_);
           for (const std::string& link : waiting) SendLink(link);
           result->Success();
+        } else if (call.method_name() == "copy") {
+          result->Success(flutter::EncodableValue(Copy(call.arguments())));
         } else if (!HandleBackgroundCall(call, result.get())) {
           result->NotImplemented();
         }
@@ -91,6 +94,19 @@ bool FlutterWindow::GoToTray(HWND hwnd) {
   ::ShowWindow(hwnd, SW_HIDE);
   if (links_) links_->InvokeMethod("hidden", nullptr);
   return true;
+}
+
+bool FlutterWindow::Copy(const flutter::EncodableValue* what) {
+  const auto* map =
+      what == nullptr ? nullptr : std::get_if<flutter::EncodableMap>(what);
+  if (map == nullptr) return false;
+  const auto html = map->find(flutter::EncodableValue("html"));
+  const auto text = map->find(flutter::EncodableValue("text"));
+  if (html == map->end() || text == map->end()) return false;
+  const auto* bytes = std::get_if<std::vector<uint8_t>>(&html->second);
+  const auto* words = std::get_if<std::string>(&text->second);
+  return bytes != nullptr && words != nullptr &&
+         CopyFormatted(GetHandle(), *bytes, *words);
 }
 
 bool FlutterWindow::HandleBackgroundCall(

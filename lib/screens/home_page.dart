@@ -48,6 +48,7 @@ import 'settings_page.dart';
 import 'side_panel.dart';
 import 'starred_page.dart';
 import 'stats_page.dart';
+import 'summary_page.dart';
 import 'table_page.dart';
 import 'task_page.dart';
 import 'week_plan_page.dart';
@@ -369,6 +370,9 @@ class HomePageState extends State<HomePage> {
       ));
 
   void openStats() => _openView(DeskView.stats, StatsPage(store: store));
+
+  /// Item 133: the work summary, on a computer.
+  void openSummary() => _openView(DeskView.summary, SummaryPage(store: store));
 
   /// Item 130: the week planner, on a computer.
   void openWeekPlan([bool autoPlan = false]) => _openView(
@@ -880,6 +884,8 @@ class HomePageState extends State<HomePage> {
         openWeekPlan();
       case DeskView.stats:
         openStats();
+      case DeskView.summary:
+        openSummary();
     }
   }
 
@@ -1347,7 +1353,10 @@ class HomePageState extends State<HomePage> {
       ];
 
   List<Command> _boxPlaces() => [
-        for (final (i, v) in DeskView.shown.indexed) Command(v.icon, v.label, () => _goTo(v), hint: keyHint('${i + 1}')),
+        for (final (i, v) in DeskView.shown.indexed)
+          Command(v.icon, v.label, () => _goTo(v),
+              hint: i < 9 ? keyHint('${i + 1}') : '',
+              words: v == DeskView.summary ? 'report update email word weekly status' : ''),
         if (modeNow.toolOn(ModeTool.habits)) Command(Icons.repeat_on_outlined, 'Habits', openHabits),
         if (modeNow.toolOn(ModeTool.achievements)) Command(Icons.emoji_events_outlined, 'Achievements', openAchievements),
         Command(Icons.archive_outlined, 'Archive', openArchive, words: 'done finished'),

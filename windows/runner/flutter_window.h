@@ -79,6 +79,9 @@ class FlutterWindow : public Win32Window {
   // get it back with.
   bool GoToTray(HWND hwnd);
 
+  // Item 133: puts formatted text ("html" and "text") on the clipboard.
+  bool Copy(const flutter::EncodableValue* what);
+
   // What the app asks about running in the background. Returns false if the
   // call isn't about that.
   bool HandleBackgroundCall(
