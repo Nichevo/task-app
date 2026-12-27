@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "background.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -22,6 +23,9 @@ class FlutterWindow : public Win32Window {
   // Item 123: show the window minimised and without taking the focus when it
   // first appears (started by a tick on Window Dock).
   void set_start_minimised(bool value) { start_minimised_ = value; }
+
+  // Item 131: show only the icon by the clock (started by Windows).
+  void set_start_hidden(bool value) { start_hidden_ = value; }
 
  protected:
   // Win32Window:
@@ -55,6 +59,31 @@ class FlutterWindow : public Win32Window {
 
   // Whether the window filled the screen when the app was last used.
   bool maximised_ = false;
+
+  // Item 131: the icon by the clock, there while closing the window leaves the
+  // app running, or while the app was started without its window.
+  TrayIcon tray_;
+  bool keep_running_ = true;
+
+  // Started without its window, which hasn't been asked for since.
+  bool start_hidden_ = false;
+  bool first_frame_ = false;
+
+  // Picked Quit: closing the window closes the app.
+  bool quitting_ = false;
+
+  // Brings the window up in front, from the icon, a reminder or a second start.
+  void ComeUp(HWND hwnd);
+
+  // Closes the window but not the app. Returns false if there is no icon to
+  // get it back with.
+  bool GoToTray(HWND hwnd);
+
+  // What the app asks about running in the background. Returns false if the
+  // call isn't about that.
+  bool HandleBackgroundCall(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      flutter::MethodResult<flutter::EncodableValue>* result);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

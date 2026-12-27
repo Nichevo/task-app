@@ -22,6 +22,7 @@ import '../native.dart';
 import '../store.dart';
 import '../task_list.dart';
 import '../places.dart';
+import '../widgets/pc_settings.dart';
 import '../widgets/update_box.dart';
 import 'about_page.dart';
 import 'archive_page.dart';
@@ -1284,6 +1285,11 @@ class _SettingsPageState extends State<SettingsPage> {
             if (store.updater case final u?) ...[
               _heading('This version'),
               UpdateBox(updater: u),
+              const Divider(height: 40),
+            ],
+            // Item 131: this PC's reminders and window.
+            if (store.pc case final pc?) ...[
+              PcSettings(pc: pc),
               const Divider(height: 40),
             ],
             // Item 114: one switch per helper; off hides it everywhere and keeps what it had.

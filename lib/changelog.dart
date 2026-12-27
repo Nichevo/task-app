@@ -9,6 +9,12 @@ class Release {
 }
 
 const releases = [
+  Release('1.19.0', 'December 2026', [
+    'New on Windows: reminders on the PC. When a task, step or planned time comes up, a notification shows with Done, In 1 hour and Open. The morning brief, the wrap-up and the weekly review come there too.',
+    'It looks for changes from your phone just before showing one, so what you already ticked there stays away. Focus rounds and focus modes hold reminders back as on the phone, and more than three at once become one.',
+    'Closing the window now leaves Task Blocks running, with an icon by the clock, so it can remind you. Click the icon to open it, or right-click it to add a task or quit.',
+    'In Settings, near the top: which reminders show on this PC, whether the phone goes first, what closing the window does, and Start with Windows.',
+  ]),
   Release('1.18.0', 'December 2026', [
     'New on a computer: a Week planner, under Day plan in the sidebar (Ctrl 8; Statistics is now Ctrl 9). Seven days side by side with the hours down the left, your work meetings, and how full each day is.',
     'On the left is what still needs a time. Drag a task or one of its steps onto a day to plan it; the label shows the time it gets and what it would run into. Drag a planned time to move it to another day, or back to the list to take it off.',

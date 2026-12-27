@@ -45,13 +45,19 @@ bool FlutterWindow::OnCreate() {
           waiting.swap(pending_links_);
           for (const std::string& link : waiting) SendLink(link);
           result->Success();
-        } else {
+        } else if (!HandleBackgroundCall(call, result.get())) {
           result->NotImplemented();
         }
       });
 
+  keep_running_ = ReadKeepRunning();
+  if (keep_running_ || start_hidden_) tray_.Show(GetHandle());
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    ShowWindowInPlace(GetHandle(), maximised_, start_minimised_);
+    first_frame_ = true;
+    if (!start_hidden_) {
+      ShowWindowInPlace(GetHandle(), maximised_, start_minimised_);
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -70,22 +76,81 @@ void FlutterWindow::SendLink(const std::string& link) {
   links_->InvokeMethod("link", std::make_unique<flutter::EncodableValue>(link));
 }
 
+void FlutterWindow::ComeUp(HWND hwnd) {
+  if (start_hidden_) {
+    start_hidden_ = false;
+    if (first_frame_) ShowWindowInPlace(hwnd, maximised_, false);
+  }
+  BringToFront(hwnd);
+  if (flutter_controller_) flutter_controller_->ForceRedraw();
+}
+
+bool FlutterWindow::GoToTray(HWND hwnd) {
+  if (!tray_.Show(hwnd)) return false;
+  SaveWindowPlace(hwnd);
+  ::ShowWindow(hwnd, SW_HIDE);
+  if (links_) links_->InvokeMethod("hidden", nullptr);
+  return true;
+}
+
+bool FlutterWindow::HandleBackgroundCall(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    flutter::MethodResult<flutter::EncodableValue>* result) {
+  const std::string& method = call.method_name();
+  if (method == "background") {
+    result->Success(flutter::EncodableValue(flutter::EncodableMap{
+        {flutter::EncodableValue("keepRunning"),
+         flutter::EncodableValue(keep_running_)},
+        {flutter::EncodableValue("withWindows"),
+         flutter::EncodableValue(StartsWithWindows())},
+    }));
+    return true;
+  }
+  if (method == "front") {
+    ComeUp(GetHandle());
+    result->Success();
+    return true;
+  }
+  const bool* on = call.arguments() == nullptr
+                       ? nullptr
+                       : std::get_if<bool>(call.arguments());
+  if (on == nullptr) return false;
+  if (method == "keepRunning") {
+    keep_running_ = *on;
+    WriteKeepRunning(*on);
+    if (*on) {
+      tray_.Show(GetHandle());
+    } else if (::IsWindowVisible(GetHandle())) {
+      tray_.Hide();
+    }
+  } else if (method == "withWindows") {
+    SetStartsWithWindows(*on);
+  } else if (method == "reopen") {
+    WriteReopen(*on);
+  } else {
+    return false;
+  }
+  result->Success();
+  return true;
+}
+
 void FlutterWindow::TakeHandOver(HWND hwnd,
                                  const std::vector<std::string>& args) {
   std::string link;
+  bool hidden = false;
   for (const std::string& arg : args) {
-    if (arg.rfind("taskblocks:", 0) == 0) {
-      link = arg;
-      break;
-    }
+    if (link.empty() && arg.rfind("taskblocks:", 0) == 0) link = arg;
+    if (arg == kHiddenArgument) hidden = true;
   }
   // A tick on Window Dock leaves the window where it is; anything else (a
-  // task to open, or just starting the app again) brings it to the front.
-  if (link.rfind("taskblocks://done", 0) != 0) BringToFront(hwnd);
+  // task to open, or just starting the app again) brings it to the front, but
+  // not when Windows starts it and it is running already.
+  if (link.rfind("taskblocks://done", 0) != 0 && !hidden) ComeUp(hwnd);
   if (!link.empty()) SendLink(link);
 }
 
 void FlutterWindow::OnDestroy() {
+  tray_.Hide();
   links_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -98,6 +163,31 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Item 131: closing the window leaves the app running by the clock.
+  if (message == WM_CLOSE && keep_running_ && !quitting_ && !closing_ &&
+      GoToTray(hwnd)) {
+    return 0;
+  }
+  TrayIcon::Choice choice;
+  if (tray_.Handle(message, wparam, lparam, &choice)) {
+    switch (choice) {
+      case TrayIcon::Choice::kOpen:
+        ComeUp(hwnd);
+        break;
+      case TrayIcon::Choice::kAdd:
+        ComeUp(hwnd);
+        SendLink("taskblocks://add");
+        break;
+      case TrayIcon::Choice::kQuit:
+        quitting_ = true;
+        ::PostMessage(hwnd, WM_CLOSE, 0, 0);
+        break;
+      case TrayIcon::Choice::kNone:
+        break;
+    }
+    return 0;
+  }
+
   // Item 124: the window's place is kept when it is moved or resized by hand,
   // when it closes, and when Windows shuts down.
   if (message == WM_EXITSIZEMOVE || message == WM_CLOSE ||

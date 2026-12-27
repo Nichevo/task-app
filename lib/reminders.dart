@@ -96,8 +96,8 @@ void notificationActionInBackground(NotificationResponse r) {
   _recordAction(r);
 }
 
-/// Phone and iPad notifications when a task falls due, and for overdue tasks. Not on
-/// desktops: the app may not be running at the time, and a synced phone reminds you anyway.
+/// Phone and iPad notifications when a task falls due, and for overdue tasks. On a Windows PC
+/// [PcReminders] (pc_reminders.dart) shows what [plan] and [dailyHelpers] work out; not on a Mac.
 class Reminders {
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
@@ -129,6 +129,11 @@ class Reminders {
   VoidCallback? onOpenBrief;
   bool startedFromWrapUp = false;
   bool startedFromBrief = false;
+
+  /// Item 131: more buttons on the Windows PC's pop-ups (lib/pc_reminders.dart).
+  VoidCallback? onPlanDay;
+  VoidCallback? onOpenOverdue;
+  VoidCallback? onOpenSettings;
   (String, String?)? startedFocusOn;
 
   static Map? _payload(String? p) {
@@ -306,8 +311,9 @@ class Reminders {
   /// Every one-off reminder to set, worked out from the data: one at each open task's due time,
   /// an earlier one if asked for, overdue nudges, a reminder when a snooze ends, steps with their
   /// own date, habits, and the daily overdue summary for the coming week. Kept apart from the
-  /// plugin so it can be tested.
-  static List<PlannedReminder> plan(AppData data, DateTime now) {
+  /// plugin so it can be tested. Without [hold] nothing waits for a focus round or mode to end:
+  /// a PC looks at that as each one comes up (item 131).
+  static List<PlannedReminder> plan(AppData data, DateTime now, {bool hold = true}) {
     final out = <PlannedReminder>[];
     // Android allows ~500 alarms per app; stay well inside it. iOS keeps the soonest 64.
     var budget = 200;
@@ -315,8 +321,8 @@ class Reminders {
     final held = <(String, DateTime), List<String>>{};
     // Item 102: while a focus round runs, other tasks' reminders wait till the break.
     final focus = focusNow;
-    final focusEnd = focus != null && focus.phase == FocusPhase.focus ? focus.end : null;
-    heldForFocus = 0;
+    final focusEnd = hold && focus != null && focus.phase == FocusPhase.focus ? focus.end : null;
+    if (hold) heldForFocus = 0;
     bool add(int id, DateTime when, String title, String body, Task t, ReminderKind kind,
         {bool habit = false, String? step}) {
       if (!when.isAfter(now)) return false;
@@ -324,7 +330,7 @@ class Reminders {
         when = focusEnd.add(const Duration(seconds: 5));
         heldForFocus++;
       }
-      final by = heldBy(data, t, when, now);
+      final by = hold ? heldBy(data, t, when, now) : null;
       if (by != null) {
         // Habits just pause; the rest are listed when the mode ends.
         final end = forecastEnd(data, when, now);
@@ -376,9 +382,10 @@ class Reminders {
         // Negative ids, so they never meet a task's (0 and up).
         final base = -2 - (st.id.hashCode & 0x0fffffff) * 2;
         final body = '${st.title}\nPart of: ${t.title}';
-        add(base, due, 'Step due', body, t, ReminderKind.step);
+        add(base, due, 'Step due', body, t, ReminderKind.step, step: st.id);
         if (before > 0) {
-          add(base + 1, due.subtract(Duration(minutes: before)), 'Step due ${_describe(before)}', body, t, ReminderKind.step);
+          add(base + 1, due.subtract(Duration(minutes: before)), 'Step due ${_describe(before)}', body, t, ReminderKind.step,
+              step: st.id);
         }
       }
     }

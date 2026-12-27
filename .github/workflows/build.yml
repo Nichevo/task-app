@@ -72,6 +72,10 @@ jobs:
       - run: ./tool/window_place_check.ps1 -Exe build/windows/x64/runner/Release/task_blocks.exe
         shell: pwsh
         timeout-minutes: 8
+      # Item 131: closing leaves it running by the clock, and a reminder comes up; on the real exe.
+      - run: ./tool/background_check.ps1 -Exe build/windows/x64/runner/Release/task_blocks.exe
+        shell: pwsh
+        timeout-minutes: 8
       # Item 126: an installer for the current user (no administrator), which the app updates itself with.
       - name: Installer
         shell: pwsh
