@@ -23,6 +23,7 @@ bool get commandHeld =>
 /// Item 124: the views in the sidebar, in order; Ctrl 1 to 9 switch between them.
 enum DeskView {
   tasks('Tasks', Icons.checklist, null),
+  table('Table', Icons.table_rows_outlined, null), // Item 128.
   board('Board', Icons.view_kanban_outlined, ModeTool.board),
   matrix('Matrix', Icons.grid_view, ModeTool.matrix),
   gantt('Gantt chart', Icons.view_timeline_outlined, ModeTool.gantt),
@@ -73,6 +74,19 @@ List<(String, List<(String, String)>)> keyboardShortcuts() => [
           ('Start focus timer', 'F'),
           ('Star', 'S'),
           ('Delete, with Undo', 'Del'),
+        ]
+      ),
+      (
+        'In the table',
+        [
+          ('Move between the cells', '↑ ↓ ← →'),
+          ('Change the cell', 'Enter'),
+          ('Save it and go to the next row', 'Enter'),
+          ('Save it and go to the next cell', 'Tab'),
+          ('Empty the cell', 'Del'),
+          ('Open the task', keyHint('Enter')),
+          ('Select all rows', keyHint('A')),
+          ('Copy the selected rows, for Excel', keyHint('C')),
         ]
       ),
       (

@@ -1,5 +1,6 @@
 import 'dart:ui' show VoidCallback;
 
+import 'day_plan.dart' show describeLength;
 import 'models.dart';
 import 'store.dart';
 import 'tags.dart';
@@ -168,6 +169,86 @@ class TaskActions {
         } else if (stage != null) {
           store.moveToStage(t, stage, how: MoveHow.menu);
         }
+      }
+    });
+  }
+
+  /// Item 128, for the cells of the table: a new name; the old one stays when [title] is empty.
+  Deed? rename(Task task, String title) {
+    final was = task.title, name = title.trim();
+    if (name.isEmpty || name == was) return null;
+    return _set([task], (t) => t.title, (t, v) => t.title = v, name, 'Renamed "$was" to "$name"');
+  }
+
+  /// How long it takes, in minutes; null when not known.
+  Deed? length(List<Task> tasks, int? minutes) => _set(tasks, (t) => t.estimate, (t, v) => t.estimate = v, minutes,
+      minutes == null ? 'Took the length off ${named(tasks)}' : '${describeLength(minutes)} for ${named(tasks)}');
+
+  Deed? waitingOn(List<Task> tasks, String? who) {
+    final name = who == null || who.trim().isEmpty ? null : who.trim();
+    return _set(tasks, (t) => t.waitingOn, (t, v) => t.waitingOn = v, name,
+        name == null ? 'Not waiting on anyone: ${named(tasks)}' : 'Waiting on $name: ${named(tasks)}');
+  }
+
+  Deed? noTags(List<Task> tasks) {
+    final old = [for (final t in tasks) if (t.tags.isNotEmpty) (t, [...t.tags])];
+    if (old.isEmpty) return null;
+    void put(Task task, List<String> tags) {
+      final t = _live(task);
+      t.tags
+        ..clear()
+        ..addAll(tags);
+      store.changed(task: t);
+    }
+
+    for (final (t, _) in old) {
+      put(t, const []);
+    }
+    return Deed('Took the tags off ${named([for (final (t, _) in old) t])}', () {
+      for (final (t, tags) in old) {
+        put(t, tags);
+      }
+    });
+  }
+
+  /// Puts the deadline at the end of [day]; null takes it away.
+  Deed? deadline(List<Task> tasks, DateTime? day, String said) {
+    final old = [for (final t in tasks) (t, t.deadline, t.dueAt, t.startAt, t.timing)];
+    if (day == null && old.every((x) => x.$2 == null)) return null;
+    for (final t in tasks) {
+      final was = t.deadline;
+      store.setDeadline(
+          t, day == null ? null : DateTime(day.year, day.month, day.day, was?.hour ?? 17, was?.minute ?? 0));
+    }
+    return Deed('$said: ${named(tasks)}', () {
+      for (final (task, deadline, due, start, timing) in old) {
+        final t = _live(task);
+        t
+          ..deadline = deadline
+          ..dueAt = due
+          ..startAt = start
+          ..timing = timing;
+        store.changed(task: t);
+      }
+    });
+  }
+
+  /// Sets one thing on every task that hasn't got it like that already.
+  Deed? _set<T>(List<Task> tasks, T Function(Task t) get, void Function(Task t, T v) set, T value, String said) {
+    final old = [for (final t in tasks) if (get(t) != value) (t, get(t))];
+    if (old.isEmpty) return null;
+    void put(Task task, T v) {
+      final t = _live(task);
+      set(t, v);
+      store.changed(task: t);
+    }
+
+    for (final (t, _) in old) {
+      put(t, value);
+    }
+    return Deed(said, () {
+      for (final (t, was) in old) {
+        put(t, was);
       }
     });
   }

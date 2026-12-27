@@ -47,6 +47,7 @@ import 'settings_page.dart';
 import 'side_panel.dart';
 import 'starred_page.dart';
 import 'stats_page.dart';
+import 'table_page.dart';
 import 'task_page.dart';
 import '../widgets/tag_widgets.dart';
 import '../tags.dart';
@@ -271,6 +272,31 @@ class HomePageState extends State<HomePage> {
     _addBar.currentState?.focus(text: text, categoryId: categoryId, source: source);
   }
 
+  /// Item 128: the tasks as a table, on a computer.
+  void openTable() => _openView(
+      DeskView.table,
+      ScaffoldMessenger(
+        key: _tableNotes,
+        child: TablePage(store: store, commands: _do, onAdd: _addIn, onPlan: _planTasks, onKey: _taskKey),
+      ));
+
+  /// The table keeps its notes above the bar for the selected rows.
+  final _tableNotes = GlobalKey<ScaffoldMessengerState>();
+
+  ScaffoldMessengerState get _notes {
+    final table = _tableNotes.currentContext;
+    return table != null && (ModalRoute.of(table)?.isCurrent ?? false)
+        ? _tableNotes.currentState!
+        : ScaffoldMessenger.of(context);
+  }
+
+  /// Suggests times today for these tasks on the Day plan; one alone gets a time picked by hand.
+  void _planTasks(List<Task> tasks) => tasks.length == 1
+      ? _do.plan(tasks.single)
+      : _openView(
+          DeskView.dayPlan,
+          CalendarPage(store: store, mode: 'day', autoPlan: true, planOnly: {for (final t in tasks) t.id}));
+
   void openCalendar(DateTime? day) => _openView(DeskView.calendar, CalendarPage(store: store, initialDay: day));
 
   /// Item 101: the Day plan (the Calendar's Day mode).
@@ -439,7 +465,7 @@ class HomePageState extends State<HomePage> {
 
   void _snack(String text, VoidCallback undo) {
     _undoable(text, undo);
-    ScaffoldMessenger.of(context)
+    _notes
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
         content: Text(text),
@@ -831,6 +857,8 @@ class HomePageState extends State<HomePage> {
     switch (v) {
       case DeskView.tasks:
         _showOnly();
+      case DeskView.table:
+        openTable();
       case DeskView.board:
         openBoard();
       case DeskView.matrix:
@@ -1102,7 +1130,7 @@ class HomePageState extends State<HomePage> {
     final last = _undo;
     _undo = null;
     last?.$2();
-    ScaffoldMessenger.of(context)
+    _notes
       ..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(last == null ? 'Nothing to undo' : 'Undone: ${last.$1}')));
   }
@@ -1315,8 +1343,10 @@ class HomePageState extends State<HomePage> {
       store.chooseMode(id, until: nextScheduleChange(data.modeSchedule, DateTime.now()));
 
   /// Adds a task typed in the command box, reading dates, #categories and the rest as the add box does.
-  void _addTyped(String text) {
-    final here = _newCategory;
+  void _addTyped(String text) => _addIn(text, _newCategory);
+
+  /// [here] is the category it goes in when the words don't say.
+  Task _addIn(String text, String? here) {
     final p = parseInput(text, data, DateTime.now(), classify: here == null);
     final t = store.addTask(p.title,
         due: p.due,
@@ -1329,6 +1359,7 @@ class HomePageState extends State<HomePage> {
         tags: p.tags);
     setState(() => _moveCursorTo(t.id));
     _snack('Added "${t.title}"', () => store.delete(store.data.task(t.id) ?? t));
+    return t;
   }
 
   /// The category picked in the sidebar, which new tasks go in.

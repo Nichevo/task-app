@@ -33,6 +33,7 @@ import 'templates.dart';
 import 'updates.dart';
 import 'tags.dart';
 import 'task_list.dart';
+import 'task_table.dart' show TableLook;
 import 'window_dock.dart' show dockMaxDefault, dockMinLimit, dockMaxLimit;
 import 'work_meetings.dart';
 
@@ -730,6 +731,17 @@ class AppStore extends ChangeNotifier {
     unawaited(saveDeviceSettings());
   }
 
+  /// Item 128: how the Table view looks on this device.
+  TableLook tableLook = TableLook();
+  bool _tableSet = false;
+
+  void setTableLook(TableLook look) {
+    tableLook = look;
+    _tableSet = true;
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
   /// The view that was open last (a [DeskView] name), opened again when the app starts.
   String? deskView;
 
@@ -743,6 +755,7 @@ class AppStore extends ChangeNotifier {
         if (sidebarHidden) 'sidebarHidden': true,
         if (deskListShare != null) 'deskListShare': deskListShare,
         if (deskPanelShare != null) 'deskPanelShare': deskPanelShare,
+        if (_tableSet) 'table': tableLook.toJson(),
         if (panelStart != PanelView.agenda) 'panelStart': panelStart.name,
         if (panelRemember) 'panelRemember': true,
         if (panelRemember) 'panelLast': panelView.name,
@@ -775,6 +788,10 @@ class AppStore extends ChangeNotifier {
     if (f is num) panelFraction = f.toDouble().clamp(panelMinFraction, panelMaxFraction);
     panelClosed = s['panelClosed'] == true;
     double? share(String key) => switch (s[key]) { final num n => n.toDouble().clamp(0.1, 0.8), _ => null };
+    if (s['table'] case final Map table) {
+      tableLook = TableLook.fromJson(table);
+      _tableSet = true;
+    }
     sidebarHidden = s['sidebarHidden'] == true;
     deskListShare = share('deskListShare');
     deskPanelShare = share('deskPanelShare');

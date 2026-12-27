@@ -9,6 +9,14 @@ class Release {
 }
 
 const releases = [
+  Release('1.16.0', 'December 2026', [
+    'New on a computer: a Table view, second in the sidebar (Ctrl 2; the views below it moved down one number). Every open task is a row, with its category, due date, board stage, length, steps, tags and more in columns.',
+    'Change things right in the table: click a category, date, stage or tag to pick another, and click a name or a length twice to type over it. Enter saves and goes to the next row, Tab to the next cell, and Ctrl Z takes a change back.',
+    'Click a heading to sort. Drag its edge to make it wider, or drag the heading to move the column. Columns picks which ones show, and Group by sorts the rows under categories, due dates, stages or matrix boxes with their total length.',
+    'Tick several rows to change them together with the bar at the bottom: due date, category, tag, stage, a plan for today, tick off or delete.',
+    'Filter by category, due date, length and more, and keep a filter as one of your lists. New row (Ctrl N) adds one task after another.',
+    'Export to Excel saves the rows you see, with real dates and numbers, and Ctrl C copies the ticked rows to paste into a sheet.',
+  ]),
   Release('1.15.3', 'December 2026', [
     'Calendar on a computer: the month view now fills the window with more than one month, stacked one above the other, with the names of the tasks due on each day (up to as many as fit, then "+2 more").',
     'Choose 1, 2 or 3 months, or Fit window to show as many as fit, with the buttons at the top. The mouse wheel moves a month at a time.',

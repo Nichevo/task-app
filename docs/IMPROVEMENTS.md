@@ -2175,3 +2175,30 @@ Three mock-ups were shown; they picked A (months stacked, task names in the days
 - **Lines:** all month and week grids (phone too) have light lines between the days instead of
   rounded boxes; weekends and days of the next/last month are lightly shaded; today has an outline.
 - Tests: `test/calendar_months_test.dart`.
+
+### 128: a Table view on a computer (version 1.16.0)
+
+The second set of Windows screens, picked by the owner from the mock-ups in this order: the table,
+a full Statistics page, a week planner, reminders on Windows. This is the first.
+
+- **Rows and columns:** `lib/task_table.dart` has the columns (`TableCol`), groups, sorting, the
+  text of each cell and `TableLook`, which is how the table looks on this device (columns, widths,
+  order, group, folded groups, filter), saved with the device settings. Open tasks only: habits,
+  snoozed tasks and the ones the focus mode hides stay out, as in the list. Empty cells sort last
+  both ways.
+- **Changing cells:** `lib/screens/table_page.dart`. The first click on a name, a length or who it
+  waits on puts the ring there, the next one types; the other cells open a list at once. Every
+  change goes through `TaskActions`, so it has a note with Undo and Ctrl Z. The lists are the ones
+  of the right-click menu (`dueLines`, `categoryLines` and so on in `lib/widgets/task_menu.dart`).
+- **Keys:** arrows, Home, End, Page Up and Down move the ring; Enter or F2 changes the cell; Del
+  empties it, but deletes the task on its name or when rows are ticked; Shift with the arrows,
+  Ctrl A and the boxes tick rows; the letters of the list (D, S, W, P, F, Space) work too. Ctrl N,
+  F and C are the table's own while it is open.
+- **Filters** are a smart list inside the look, so "Save as a list" keeps the same rules. The tag
+  filter and smart list in use elsewhere count here too. A length filter counts a task without a
+  length as the Day plan does.
+- **Plan** for several rows opens the Day plan with suggested times for only those (`planDay` with
+  `only`); nothing is kept until Keep.
+- **Excel:** `lib/xlsx.dart` writes the file itself (one sheet, bold frozen heading, filter
+  buttons, dates as dates, lengths in minutes), so there is no new package.
+- Tests: `test/table_test.dart`. The file was opened with openpyxl and LibreOffice, not with Excel.
