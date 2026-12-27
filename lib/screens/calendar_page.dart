@@ -19,7 +19,7 @@ import 'task_page.dart';
 /// Item 101: a third mode, Day, is the Day plan. The page opens in the mode last used on this
 /// device ([AppStore.calendarMode]) unless [mode] says.
 class CalendarPage extends StatefulWidget {
-  const CalendarPage({super.key, required this.store, this.initialDay, this.mode, this.autoPlan = false});
+  const CalendarPage({super.key, required this.store, this.initialDay, this.mode, this.autoPlan = false, this.planOnly});
 
   final AppStore store;
   final DateTime? initialDay;
@@ -27,6 +27,9 @@ class CalendarPage extends StatefulWidget {
 
   /// Item 114 E: run Plan my day on opening (from the weekly review).
   final bool autoPlan;
+
+  /// Item 128: with [autoPlan], plan just the tasks with these ids.
+  final Set<String>? planOnly;
 
   @override
   State<CalendarPage> createState() => _CalendarPageState();
@@ -102,6 +105,7 @@ class _CalendarPageState extends State<CalendarPage> {
         initialDay: _day,
         onMode: _setMode,
         autoPlan: widget.autoPlan && _day == Stats.dayOf(widget.initialDay ?? DateTime.now()),
+        planOnly: widget.planOnly,
       );
     }
     return ListenableBuilder(

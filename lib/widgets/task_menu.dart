@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -83,6 +85,23 @@ class TaskCommands {
     if (day != null) _did(actions.due(tasks, day, 'Due ${DateFormat('EEE d MMM').format(day)}'));
   }
 
+  Future<void> pickDeadline(List<Task> tasks) async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context(),
+      helpText: tasks.length == 1 ? 'Deadline for "${tasks.single.title}"' : 'Deadline for ${tasks.length} tasks',
+      initialDate: tasks.first.deadline ?? tasks.first.dueAt ?? now.add(const Duration(days: 1)),
+      firstDate: DateTime(now.year - 5),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (day != null) _did(actions.deadline(tasks, day, 'Deadline ${DateFormat('EEE d MMM').format(day)}'));
+  }
+
+  void rename(Task t, String title) => _did(actions.rename(t, title));
+  void length(List<Task> tasks, int? minutes) => _did(actions.length(tasks, minutes));
+  void waitingOn(List<Task> tasks, String? who) => _did(actions.waitingOn(tasks, who));
+  void noTags(List<Task> tasks) => _did(actions.noTags(tasks));
+  void noDeadline(List<Task> tasks) => _did(actions.deadline(tasks, null, 'No deadline'));
   void category(List<Task> tasks, String? id) => _did(actions.category(tasks, id));
   void star(List<Task> tasks) => _did(actions.star(tasks));
   void worked(List<Task> tasks) => _did(actions.worked(tasks));
@@ -128,20 +147,7 @@ class TaskCommands {
     bool all(bool Function(Task t) test) => tasks.every(test);
 
     Widget item(IconData? icon, String label, VoidCallback? run, {String hint = '', bool red = false, bool first = false}) =>
-        _MenuLine(icon: icon, label: label, hint: hint, red: red, autofocus: byKey && first, onPressed: run);
-    Widget choice(String label, bool on, VoidCallback run, {String hint = ''}) =>
-        _MenuLine(icon: on ? Icons.check : null, label: label, hint: hint, onPressed: run);
-    Widget more(IconData icon, String label, List<Widget> children) => Builder(
-          builder: (context) => SubmenuButton(
-            style: _MenuLine.styleOf(context),
-            menuStyle: _menuStyle,
-            leadingIcon: Icon(icon, size: 18),
-            menuChildren: children,
-            child: Text(label),
-          ),
-        );
-    const line = Divider(height: 9, thickness: 1);
-    final tags = tagsInUse(data);
+        MenuLine(icon: icon, label: label, hint: hint, red: red, autofocus: byKey && first, onPressed: run);
 
     return [
       if (one == null)
@@ -155,40 +161,14 @@ class TaskCommands {
           all((t) => t.workedOn(now)) ? 'Not worked on it today' : 'Worked on it today', () => worked(tasks),
           hint: 'W'),
       if (one != null) item(Icons.timer_outlined, 'Start focus timer', () => focus(one), hint: 'F'),
-      line,
-      more(Icons.event_outlined, 'Due', [
-        for (final (label, day) in dueChoices(now))
-          choice(label, all((t) => t.dueAt != null && DateUtils.isSameDay(t.dueAt, day)), () => due(tasks, label, day),
-              hint: _shortDay(day)),
-        line,
-        choice('Pick a date', false, () => pickDue(tasks), hint: 'D'),
-        choice('No date', all((t) => t.dueAt == null), () => due(tasks, 'No date', null)),
-      ]),
+      menuDivider,
+      MenuMore(Icons.event_outlined, 'Due', dueLines(tasks)),
       if (one != null) item(Icons.view_day_outlined, 'Plan a time', () => plan(one), hint: 'P'),
-      more(Icons.folder_outlined, 'Category', [
-        choice('No category', all((t) => data.category(t.categoryId) == null), () => category(tasks, null)),
-        for (final c in data.categories)
-          choice(c.name, all((t) => t.categoryId == c.id), () => category(tasks, c.id)),
-      ]),
-      more(Icons.tag, 'Tags', [
-        for (final x in tags.take(12)) choice('#${x.tag}', all((t) => hasTag(t, x.tag)), () => tag(tasks, x.tag)),
-        if (tags.isNotEmpty) line,
-        choice(tags.length > 12 ? 'More tags or a new one' : 'New tag', false, () => newTag(tasks)),
-      ]),
-      if (data.stages.isNotEmpty)
-        more(Icons.view_kanban_outlined, 'Board stage', [
-          for (final s in data.stages)
-            choice(s.name, all((t) => t.kanban && t.stageId == s.id), () => stage(tasks, s)),
-          line,
-          choice('Not on the board', all((t) => !t.kanban), () => stage(tasks, null)),
-        ]),
-      more(Icons.grid_view, 'Matrix box', [
-        for (final b in MatrixBox.values)
-          choice(data.boxName(b), all((t) => t.matrixBox == b.id), () => box(tasks, b)),
-        line,
-        choice('Not on the matrix', all((t) => t.matrixBox == null), () => box(tasks, null)),
-      ]),
-      line,
+      MenuMore(Icons.folder_outlined, 'Category', categoryLines(tasks)),
+      MenuMore(Icons.tag, 'Tags', tagLines(tasks)),
+      if (data.stages.isNotEmpty) MenuMore(Icons.view_kanban_outlined, 'Board stage', stageLines(tasks)),
+      MenuMore(Icons.grid_view, 'Matrix box', boxLines(tasks)),
+      menuDivider,
       item(all((t) => t.starred) ? Icons.star : Icons.star_border, all((t) => t.starred) ? 'Take the star off' : 'Star',
           () => star(tasks),
           hint: 'S'),
@@ -196,6 +176,59 @@ class TaskCommands {
       item(Icons.delete_outline, 'Delete', () => delete(tasks), hint: 'Del', red: true),
     ];
   }
+
+  /// Item 128: the choices for one thing, in the menu above and under a cell of the table. With
+  /// [byKey] the one set now (or the first) is ready for the arrow keys.
+  List<Widget> dueLines(List<Task> tasks, {bool byKey = false}) {
+    final days = dueChoices(DateTime.now());
+    bool on(DateTime day) => tasks.every((t) => t.dueAt != null && DateUtils.isSameDay(t.dueAt, day));
+    return choiceLines(byKey: byKey, [
+      for (final (label, day) in days) (label, on(day), () => due(tasks, label, day), hint: _shortDay(day)),
+      null,
+      ('Pick a date', false, () => pickDue(tasks), hint: 'D'),
+      ('No date', tasks.every((t) => t.dueAt == null), () => due(tasks, 'No date', null), hint: ''),
+    ]);
+  }
+
+  List<Widget> categoryLines(List<Task> tasks, {bool byKey = false}) => choiceLines(byKey: byKey, [
+        ('No category', tasks.every((t) => data.category(t.categoryId) == null), () => category(tasks, null), hint: ''),
+        for (final c in data.categories)
+          (c.name, tasks.every((t) => t.categoryId == c.id), () => category(tasks, c.id), hint: ''),
+      ]);
+
+  /// With [stay] the menu stays open for more than one tag.
+  List<Widget> tagLines(List<Task> tasks, {bool byKey = false, bool stay = false}) {
+    final tags = tagsInUse(data);
+    return [
+      ...choiceLines(byKey: byKey && tags.isNotEmpty, stay: stay, [
+        for (final x in tags.take(12))
+          ('#${x.tag}', tasks.every((t) => hasTag(t, x.tag)), () => tag(tasks, x.tag), hint: ''),
+      ]),
+      if (tags.isNotEmpty) menuDivider,
+      ...choiceLines(byKey: byKey && tags.isEmpty, [
+        (tags.length > 12 ? 'More tags or a new one' : 'New tag', false, () => newTag(tasks), hint: ''),
+      ]),
+    ];
+  }
+
+  List<Widget> stageLines(List<Task> tasks, {bool byKey = false}) => choiceLines(byKey: byKey, [
+        for (final s in data.stages)
+          (s.name, tasks.every((t) => t.kanban && t.stageId == s.id), () => stage(tasks, s), hint: ''),
+        null,
+        ('Not on the board', tasks.every((t) => !t.kanban), () => stage(tasks, null), hint: ''),
+      ]);
+
+  List<Widget> boxLines(List<Task> tasks, {bool byKey = false}) => choiceLines(byKey: byKey, [
+        for (final b in MatrixBox.values)
+          (data.boxName(b), tasks.every((t) => t.matrixBox == b.id), () => box(tasks, b), hint: ''),
+        null,
+        ('Not on the matrix', tasks.every((t) => t.matrixBox == null), () => box(tasks, null), hint: ''),
+      ]);
+
+  List<Widget> deadlineLines(List<Task> tasks, {bool byKey = false}) => choiceLines(byKey: byKey, [
+        ('Pick a date', false, () => pickDeadline(tasks), hint: ''),
+        ('No deadline', tasks.every((t) => t.deadline == null), () => _did(actions.deadline(tasks, null, 'No deadline')), hint: ''),
+      ]);
 
   static String _shortDay(DateTime d) => DateFormat('EEE d').format(d);
 }
@@ -205,15 +238,57 @@ final _menuStyle = MenuStyle(
   shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(9))),
 );
 
+const menuDivider = Divider(height: 9, thickness: 1);
+
+/// Lines to pick from, with a tick at what is set now; null is a line across. With [byKey] the one
+/// set now (or the first) is ready for the arrow keys; with [stay] a pick leaves the menu open.
+List<Widget> choiceLines(List<(String, bool, VoidCallback, {String hint})?> choices, {bool byKey = false, bool stay = false}) {
+  final at = max(0, choices.indexWhere((c) => c != null && c.$2));
+  return [
+    for (final (i, c) in choices.indexed)
+      if (c == null)
+        menuDivider
+      else
+        MenuLine(
+          icon: c.$2 ? Icons.check : null,
+          label: c.$1,
+          hint: c.hint,
+          autofocus: byKey && i == at,
+          stay: stay,
+          onPressed: c.$3,
+        ),
+  ];
+}
+
+/// A line that opens more lines beside it.
+class MenuMore extends StatelessWidget {
+  const MenuMore(this.icon, this.label, this.children, {super.key});
+
+  final IconData icon;
+  final String label;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SubmenuButton(
+        style: MenuLine.styleOf(context),
+        menuStyle: _menuStyle,
+        leadingIcon: Icon(icon, size: 18),
+        menuChildren: children,
+        child: Text(label),
+      );
+}
+
 /// One line of the menu: an icon (or a tick for what is set now), the words and the key.
-class _MenuLine extends StatelessWidget {
-  const _MenuLine({
+class MenuLine extends StatelessWidget {
+  const MenuLine({
+    super.key,
     required this.icon,
     required this.label,
     required this.onPressed,
     this.hint = '',
     this.red = false,
     this.autofocus = false,
+    this.stay = false,
   });
 
   final IconData? icon;
@@ -222,6 +297,9 @@ class _MenuLine extends StatelessWidget {
   final String hint;
   final bool red;
   final bool autofocus;
+
+  /// The menu stays open after a click.
+  final bool stay;
 
   static ButtonStyle styleOf(BuildContext context) => MenuItemButton.styleFrom(
         minimumSize: const Size(236, 34),
@@ -237,6 +315,7 @@ class _MenuLine extends StatelessWidget {
     final style = styleOf(context);
     return MenuItemButton(
       autofocus: autofocus,
+      closeOnActivate: !stay,
       style: red
           ? style.copyWith(
               foregroundColor: WidgetStatePropertyAll(scheme.error), iconColor: WidgetStatePropertyAll(scheme.error))
@@ -273,17 +352,35 @@ class TaskMenuHostState extends State<TaskMenuHost> {
   List<String> _ids = const [];
   bool _byKey = false;
 
+  /// Item 128: other lines to show than the ones for [tasks], and what to do once they close.
+  List<Widget> Function()? _lines;
+  VoidCallback? _onClose;
+
   bool get isOpen => _menu.isOpen;
 
   /// The tasks the menu is for.
   List<Task> get tasks => [for (final id in _ids) ?widget.commands.data.active.where((t) => t.id == id).firstOrNull];
 
-  void open(List<Task> tasks, Offset at, {bool byKey = false}) {
+  void open(List<Task> tasks, Offset at, {bool byKey = false, VoidCallback? onClose}) {
     if (tasks.isEmpty) return;
-    setState(() {
+    _open(at, onClose, () {
       _ids = [for (final t in tasks) t.id];
       _byKey = byKey;
+      _lines = null;
     });
+  }
+
+  /// Opens a menu with other [lines], such as the choices for one cell of the table.
+  void openLines(List<Widget> Function() lines, Offset at, {VoidCallback? onClose}) => _open(at, onClose, () {
+        _ids = const [];
+        _lines = lines;
+      });
+
+  void _open(Offset at, VoidCallback? onClose, VoidCallback set) {
+    // First, as closing the one that is open runs its own.
+    if (_menu.isOpen) _menu.close();
+    _onClose = onClose;
+    setState(set);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _menu.open(position: (context.findRenderObject()! as RenderBox).globalToLocal(at));
@@ -293,10 +390,20 @@ class TaskMenuHostState extends State<TaskMenuHost> {
   void close() => _menu.close();
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-        controller: _menu,
-        style: _menuStyle,
-        menuChildren: widget.commands.menu(tasks, byKey: _byKey),
+  Widget build(BuildContext context) => ListenableBuilder(
+        // The ticks in a menu that stays open.
+        listenable: widget.commands.store,
+        builder: (context, child) => MenuAnchor(
+          controller: _menu,
+          style: _menuStyle,
+          onClose: () {
+            final then = _onClose;
+            _onClose = null;
+            then?.call();
+          },
+          menuChildren: _lines?.call() ?? widget.commands.menu(tasks, byKey: _byKey),
+          child: child,
+        ),
         child: _MenuScope(host: this, child: widget.child),
       );
 }

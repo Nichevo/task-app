@@ -30,10 +30,13 @@ import 'work_import_page.dart';
 /// Also the Calendar page's Day mode: [onMode] then switches back to 'month' or 'week'.
 class DayPlanPage extends StatefulWidget {
   const DayPlanPage(
-      {super.key, required this.store, this.initialDay, this.onMode, this.events, this.embedded = false, this.autoPlan = false});
+      {super.key, required this.store, this.initialDay, this.onMode, this.events, this.embedded = false, this.autoPlan = false, this.planOnly});
 
   /// Item 114 E: run Plan my day once it opens.
   final bool autoPlan;
+
+  /// Item 128: with [autoPlan], plan just the tasks with these ids.
+  final Set<String>? planOnly;
 
   final AppStore store;
   final DateTime? initialDay;
@@ -192,7 +195,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
     modeChipTweaks.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToStart();
-      if (widget.autoPlan) _planMyDay(0);
+      if (widget.autoPlan) _planMyDay(0, only: widget.planOnly);
     });
     _eventsReady = _loadEvents();
   }
@@ -337,7 +340,10 @@ class _DayPlanPageState extends State<DayPlanPage> {
         'so not planned. ${data.planSplit ? 'Plan part of it by hand' : 'Let Plan my day split long tasks in Settings, Smart helpers'}, or break it into steps.';
   }
 
-  Future<void> _planMyDay(int attempt) async {
+  /// The tasks the plan on offer was for (null = any).
+  Set<String>? _planOnly;
+
+  Future<void> _planMyDay(int attempt, {Set<String>? only}) async {
     await _eventsReady;
     if (!mounted) return;
     // Item 118: a day off is only planned on purpose.
@@ -358,7 +364,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
     _dropProposal();
     final tooLong = <Pick>[];
     final unfinished = <(Pick, int)>[];
-    final picks = planDay(data, _day, events: _events, attempt: attempt, tooLong: tooLong, unfinished: unfinished);
+    final picks = planDay(data, _day, events: _events, attempt: attempt, tooLong: tooLong, unfinished: unfinished, only: only);
     _tooLong = tooLong;
     _unfinished = unfinished;
     if (picks.isEmpty) {
@@ -371,6 +377,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
     setState(() {
       _proposal = added;
       _attempt = attempt;
+      _planOnly = only;
       _proposalDay = _day;
     });
   }
@@ -415,7 +422,7 @@ class _DayPlanPageState extends State<DayPlanPage> {
                 },
                 child: const Text('Keep'),
               ),
-              OutlinedButton(onPressed: () => _planMyDay(_attempt + 1), child: const Text('Try again')),
+              OutlinedButton(onPressed: () => _planMyDay(_attempt + 1, only: _planOnly), child: const Text('Try again')),
               TextButton(
                 onPressed: () {
                   _dropProposal();

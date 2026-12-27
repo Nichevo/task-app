@@ -43,6 +43,7 @@ On a computer there is a sidebar, with the list, the open task and the right-han
 - **Locations and driving time**: give a task a location (address search, a saved place or where you are). The Day plan adds driving blocks before and after its planned times, suggested from the distance from Home or your previous stop, or set by hand.
 - **Focus timer**: work on one task or step in 25 minute rounds with 5 minute breaks (15 after every fourth; lengths can change). The countdown shows in the top bar, a notification and a Focus timer widget; other reminders wait for the break, Android can turn on Do not disturb, and focused minutes are saved on the task and shown in Statistics.
 - **On a computer**: Ctrl K finds a task, goes anywhere or adds something; right-click a task to change it; Ctrl or Shift click selects several. F1 lists the keyboard shortcuts.
+- **Table** (on a computer): every open task as a row you can sort, group, filter and change in place, several at once, with an export to Excel.
 - **Statistics** (menu): done per week, on-time share, typical time to finish, open tasks over time, totals per category and your streak.
 - **Calendar** (icon, top right): a month or week view with a coloured dot per task due. Tap a day to see its tasks; long-press and drop a task on another day to move it.
 - **Automatic categories**: a new task gets a category from a #tag, from keywords you give each category, or by learning from tasks you've already filed. It shows as a chip you can change or drop. Settings → Auto category: Off, Suggest or Apply.

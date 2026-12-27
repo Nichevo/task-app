@@ -217,8 +217,15 @@ TaskStep? _stepToPlan(AppData data, Task t, Map<String, DateTime> ends) {
 /// Item 120: one longer than any free stretch is split over several, in blocks of at least
 /// [AppData.planMinBlock]; [unfinished] is given the ones only partly planned with the minutes
 /// left for another day. After a step the next one of its task can follow, later in the day.
+///
+/// Item 128: with [only], just the tasks with these ids.
 List<PlannedPick> planDay(AppData data, DateTime day,
-    {DateTime? now, List<CalendarEvent> events = const [], int attempt = 0, List<Pick>? tooLong, List<(Pick, int)>? unfinished}) {
+    {DateTime? now,
+    List<CalendarEvent> events = const [],
+    int attempt = 0,
+    List<Pick>? tooLong,
+    List<(Pick, int)>? unfinished,
+    Set<String>? only}) {
   now ??= DateTime.now();
   final layout = layoutDay(data, day, events: events);
   final snap = max(5, data.dayPlan.snap);
@@ -278,7 +285,7 @@ List<PlannedPick> planDay(AppData data, DateTime day,
   }
 
   var picks = [
-    for (final p in rankPicks(data, at, hidden: (t) => planHides(data, t, now: now)))
+    for (final p in rankPicks(data, at, hidden: (t) => only != null ? !only.contains(t.id) : planHides(data, t, now: now)))
       ?pickOf(p.task, p.score, p.why),
   ];
   if (attempt > 0) {
