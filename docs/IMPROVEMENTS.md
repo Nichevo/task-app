@@ -2159,6 +2159,24 @@ spec, after a mock-up of the box (OK'd 2026-12-26).
 - The first version with this (1.15.2) has to be installed by hand, once on each PC. Without a code
   signing certificate, Windows SmartScreen may warn about the installer the first time.
 
+#### Item 126 fix (version 1.18.1): an update that closed the app and installed nothing
+
+On the owner's PC "Update and restart" closed the app, but the old version stayed and didn't open
+again, and the box said nothing afterwards. Windows had refused the installer before with "An
+Application Control policy has blocked this file" (error 4551, most likely Smart App Control, which
+has no exception for one app). An Inno Setup installer is two programs: the one started, and a
+`.tmp` one it unpacks and runs; the second can still be blocked when the first is allowed.
+
+- The app passes `/LOG=<updates>\install.log` and `/OLDEXE=<its exe>`, and closes only once the
+  log has started (the real installer runs). If the installer ends first, or no log comes within
+  20 seconds, it is stopped and the box says Windows blocked it; nothing closes. Error 4551 when
+  starting it gets the same words.
+- Before closing it writes `updates/pending.json`. On the next start, if this isn't that version, the
+  box says the update didn't go through and why (from the log), then the folder is emptied.
+- The installer opens the old exe again when it ends without installing (`DeinitializeSetup`).
+- The installer also removes the "Task Blocks" value under HKCU `...\CurrentVersion\Run` on
+  uninstall (for reminders, 1.19.0), and its "Task Blocks is open" message mentions Quit by the clock.
+
 ### 127: more than one month on the computer calendar, with light lines (version 1.15.3)
 
 The owner found the Windows calendar showed one small month in a big window and was hard to read.

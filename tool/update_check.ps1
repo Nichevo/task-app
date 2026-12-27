@@ -9,7 +9,10 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for GitHub Actions: this overw
 
 $Setup = (Resolve-Path $Setup).Path
 $version = ([IO.Path]::GetFileName($Setup) -split '_')[1]
-$installed = Join-Path $env:LOCALAPPDATA 'Programs\Task Blocks\task_blocks.exe'
+# Installed in a folder of its own choosing, with a space in it: the update must replace that copy.
+$folder = Join-Path $env:RUNNER_TEMP 'My Apps\Task Blocks here'
+$installed = Join-Path $folder 'task_blocks.exe'
+$default = Join-Path $env:LOCALAPPDATA 'Programs\Task Blocks'
 $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B6B4C-5B1A-4C7E-9E5D-3C2B7A0D9F41}_is1'
 $data = Join-Path $env:APPDATA 'Task Blocks\task_blocks'
 $port = 8765
@@ -30,12 +33,15 @@ Get-Process task_blocks -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 1
 
 # 1. Install by hand, as the first version is.
-$p = Start-Process $Setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $default
+$p = Start-Process $Setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART `"/DIR=$folder`"" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "FAILED: the installer ended with $($p.ExitCode)" }
 Wait-For 'installed for this user' { Test-Path $installed }
 Wait-For "Windows knows version $version" { (Get-ItemProperty $uninstall).DisplayVersion -eq $version }
 # To see that the update's installer ran, it has to put the version back.
 Set-ItemProperty $uninstall DisplayVersion '0.0.0-before-update'
+$before = (Get-Item $installed).LastWriteTimeUtc
+(Get-Item $installed).LastWriteTimeUtc = [datetime]'2000-01-01'
 
 # 2. Made-up tasks.
 New-Item -ItemType Directory -Force $data | Out-Null
@@ -69,6 +75,11 @@ try {
   Wait-For 'the app closed by itself' { $first.HasExited } 30
   Wait-For 'the installer ran' { (Get-ItemProperty $uninstall).DisplayVersion -eq $version } 90
   Wait-For 'the app opened again by itself' { @(Running | Where-Object Id -ne $first.Id).Count -eq 1 } 60
+  if ((Get-Item $installed).LastWriteTimeUtc -ne $before) { throw 'FAILED: the copy that ran was not replaced' }
+  Write-Host 'ok    the copy that ran was replaced, in its own folder'
+  if (Test-Path $default) { throw "FAILED: a second copy went to $default" }
+  if ((Running | Select-Object -First 1).Path -ne $installed) { throw 'FAILED: the app that opened again is another copy' }
+  Write-Host 'ok    no second copy, and the same copy opened again'
   $tasksNow = (Get-Content -Raw (Join-Path $data 'tasks.json') | ConvertFrom-Json).active.id -join ' '
   if ($tasksNow -ne 'u-1 u-2 u-3') { throw "FAILED: the tasks after the update are '$tasksNow'" }
   Write-Host 'ok    the same tasks after the update'

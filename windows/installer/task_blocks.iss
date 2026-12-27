@@ -5,7 +5,11 @@
 ;
 ; The app updates itself (lib/updates.dart) by starting this installer with
 ;   /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /RELAUNCH
+;   /LOG=<its updates folder>\install.log /OLDEXE=<the running exe>
 ; and then closing. /UPDATE waits for the running copy to close; /RELAUNCH opens the app again.
+; The app waits for the log to start before it closes, so it knows this part really runs (item 126 fix).
+; If the update doesn't go through, the old app is opened again (DeinitializeSetup) and reads the
+; log on its next start to say why.
 
 #ifndef AppVersion
   #error Pass the version: /DAppVersion=1.2.3
@@ -58,6 +62,10 @@ Type: filesandordirs; Name: "{app}\data"
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
+[Registry]
+; Reminders (1.19.0) may start the app with Windows; take that away with the app.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Task Blocks"; Flags: dontcreatekey uninsdeletevalue
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 ; An update from inside the app: open it again, also though the install was silent.
@@ -67,6 +75,9 @@ Filename: "{app}\{#AppExe}"; Flags: nowait; Check: Relaunch
 // The single-instance mutex of windows/runner/single_instance.h. The OS frees it when the app ends.
 const
   InstanceMutex = 'TaskBlocks.Instance';
+
+var
+  Installed: Boolean;
 
 function HasSwitch(Name: String): Boolean;
 var
@@ -133,11 +144,30 @@ begin
       Result := WaitForApp(30);
       Exit;
     end;
-    if MsgBox('Task Blocks is open. Close it (your tasks are saved), then press OK.', mbInformation, MB_OKCANCEL) = IDCANCEL then
+    if MsgBox('Task Blocks is open. Close it (your tasks are saved), then press OK. If its icon is by the clock, right-click it there and choose Quit.', mbInformation, MB_OKCANCEL) = IDCANCEL then
     begin
       Result := False;
       Exit;
     end;
   end;
   Result := WaitForApp(15);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then Installed := True;
+end;
+
+// Item 126 fix: an update that didn't go through opens the old app again, so it isn't just gone.
+procedure DeinitializeSetup;
+var
+  Old: String;
+  Code: Integer;
+begin
+  if Installed or not Relaunch then Exit;
+  Old := ExpandConstant('{param:OLDEXE|}');
+  if (Old = '') or not FileExists(Old) then
+    Old := ExpandConstant('{localappdata}\Programs\{#AppName}\{#AppExe}');
+  Log('The update did not go through; opening ' + Old + ' again.');
+  if FileExists(Old) then Exec(Old, '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
