@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "background.h"
 #include "flutter_window.h"
 #include "single_instance.h"
 #include "utils.h"
@@ -37,15 +38,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   flutter::DartProject project(L"data");
 
   // Ticked on Window Dock while Task Blocks wasn't running: start minimised.
+  // Started by Windows (item 131): only the icon by the clock.
   bool start_minimised = false;
+  bool start_hidden = false;
   for (const std::string& arg : command_line_arguments) {
     if (arg.rfind("taskblocks://done", 0) == 0) start_minimised = true;
+    if (arg == kHiddenArgument) start_hidden = true;
   }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
   window.set_start_minimised(start_minimised);
+  window.set_start_hidden(start_hidden);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Task Blocks", origin, size)) {

@@ -8,6 +8,7 @@ namespace {
 
 constexpr const wchar_t kKey[] = L"Software\\TaskBlocks";
 constexpr const wchar_t kValue[] = L"WindowPlace";
+constexpr const wchar_t kReopen[] = L"Reopen";
 constexpr DWORD kVersion = 1;
 
 // The size the first time, before the screen's scaling.
@@ -50,6 +51,13 @@ bool CanBeReached(const RECT& rect, UINT dpi) {
 }
 
 bool ReadPlace(Place* place) {
+  DWORD reopen = 1;
+  DWORD reopen_size = sizeof(reopen);
+  if (::RegGetValueW(HKEY_CURRENT_USER, kKey, kReopen, RRF_RT_REG_DWORD,
+                     nullptr, &reopen, &reopen_size) == ERROR_SUCCESS &&
+      reopen == 0) {
+    return false;
+  }
   DWORD size = sizeof(*place);
   return ::RegGetValueW(HKEY_CURRENT_USER, kKey, kValue, RRF_RT_REG_BINARY,
                         nullptr, place, &size) == ERROR_SUCCESS &&
@@ -119,6 +127,12 @@ void ShowWindowInPlace(HWND window, bool maximised, bool minimised) {
   placement.flags |= WPF_RESTORETOMAXIMIZED;
   placement.showCmd = SW_SHOWMINNOACTIVE;
   ::SetWindowPlacement(window, &placement);
+}
+
+void WriteReopen(bool on) {
+  const DWORD value = on ? 1 : 0;
+  ::RegSetKeyValueW(HKEY_CURRENT_USER, kKey, kReopen, REG_DWORD, &value,
+                    sizeof(value));
 }
 
 void SaveWindowPlace(HWND window) {

@@ -2277,3 +2277,34 @@ own `layoutDay`, so both show the same.
   the button of the open menu only closes it. Menus and sheets that a page opens itself also close on
   a click in the sidebar, which they do not cover.
 - Tests: `test/week_plan_test.dart`; the menus in `test/desktop_test.dart` and `test/table_test.dart`.
+
+### 131: reminders on Windows, and running by the clock (version 1.19.0)
+
+The fourth of the Windows screens the owner picked. Until now a PC showed no reminders at all.
+
+- **What and when** comes from the same `Reminders.plan` and `dailyHelpers` as on the phone.
+  `PcReminders` (`lib/pc_reminders.dart`, `store.pc`) waits for the next one with a timer of 30 seconds
+  at most (a longer one would stand still while the PC sleeps) and works everything out again as it
+  comes up. Nothing is left with Windows to show later: an app that isn't from the Store can't take
+  that back again.
+- **Just before showing** it looks at Dropbox (`pollDropbox`, ten seconds at most) and leaves out what
+  was ticked, moved or snoozed. "Quiet when the phone is reminding me" waits five minutes first.
+- **Held back** (focus round, focus mode): `plan(hold: false)`, and each reminder is asked about when
+  its time comes (`_holds`). What is held shows once nothing holds it any more, if it still counts.
+- **Several:** the last one per task or step; more than three at once are one notification. After
+  the PC slept, what came up meanwhile shows then, the morning brief up to four hours late. When the
+  app starts after the brief's time it shows once (`briefDay`).
+- **Buttons:** Done ticks the task, the step, the planned time (`tickSlot`) or the habit's day. In 1
+  hour snoozes a due task as on the phone, moves a planned time to an hour from now, and keeps the
+  rest on this PC (`PcAgain`). A button does nothing once the task is ticked or has another date, so
+  an old notification can't tick the next one of a repeating task.
+- **Notifications** are Windows' own, through flutter_local_notifications. A click reaches the app only
+  while it runs, so they are cleared when it starts and closes. The icon is `assets/notification.png`.
+- **By the clock** (`windows/runner/background.cpp`, `lib/pc_window.dart`): WM_CLOSE hides the window
+  while `KeepRunning` (registry, on by default) is on and the icon could be added. Quit in its menu,
+  an update and Windows shutting down still end the app. "Start with Windows" is an entry under
+  `CurrentVersion\Run` with `--hidden`.
+- **Settings:** two cards under the update box (`lib/widgets/pc_settings.dart`), kept on this PC.
+  "Tell me about new versions" from the mock-up is the box's own checkbox.
+- Tests: `test/pc_reminders_test.dart`; `tool/background_check.ps1` on the Windows runner starts the
+  real exe hidden, closes and reopens it, waits for a reminder and quits from the icon's menu.

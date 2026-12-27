@@ -11,6 +11,7 @@ import 'location.dart';
 import 'models.dart' show Helper, MatrixBox, Task;
 import 'widgets/actual_sheet.dart';
 import 'native.dart';
+import 'pc_reminders.dart';
 import 'reminders.dart';
 import 'secrets.dart';
 import 'screens/home_page.dart';
@@ -43,6 +44,16 @@ void main([List<String> args = const []]) {
     final d = dock = WindowDock(store);
     ready.then((_) => d.start());
   }
+  // Item 131: reminders on the PC, while the app runs.
+  PcReminders? pc;
+  if (PcReminders.supported) {
+    final p = pc = PcReminders(store, reminders);
+    links?.onHidden = () => p.window.onHidden?.call();
+    ready.then((_) {
+      store.pc = p;
+      unawaited(p.start());
+    });
+  }
   // Item 126: the Windows app looks for new versions on GitHub and updates from Settings.
   if (Updater.supported) {
     ready.then((_) {
@@ -67,7 +78,7 @@ void main([List<String> args = const []]) {
       ready: ready,
       startLink: WindowsLinks.linkFrom(args),
       links: links?.links,
-      onExit: dock?.close));
+      onExit: dock == null && pc == null ? null : () => Future.wait([?dock?.close(), ?pc?.close()])));
 }
 
 class TaskApp extends StatefulWidget {
@@ -139,6 +150,10 @@ class _TaskAppState extends State<TaskApp> {
       }
     };
     widget.reminders?.onOpenBrief = () => _onHome((home) => home.openDayPlan());
+    // Item 131: the other buttons on a PC's pop-ups.
+    widget.reminders?.onPlanDay = () => _onHome((home) => home.openDayPlan(null, true));
+    widget.reminders?.onOpenOverdue = () => _onHome((home) => home.openOverdue());
+    widget.reminders?.onOpenSettings = () => _onHome((home) => home.openSettings());
     widget.reminders?.onOpenTask = (id) => _onHome((home) => home.openTask(id));
     // Item 102: the focus timer's notification, and "Start focus" on a Day plan reminder.
     widget.reminders?.onOpenFocus = () => _onHome((home) => home.openFocusTimer());

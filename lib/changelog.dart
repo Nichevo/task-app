@@ -9,6 +9,12 @@ class Release {
 }
 
 const releases = [
+  Release('1.19.0', 'December 2026', [
+    'New on Windows: reminders on the PC. When a task, step or planned time comes up, a notification shows with Done, In 1 hour and Open. The morning brief, the wrap-up and the weekly review come there too.',
+    'It looks for changes from your phone just before showing one, so what you already ticked there stays away. Focus rounds and focus modes hold reminders back as on the phone, and more than three at once become one.',
+    'Closing the window now leaves Task Blocks running, with an icon by the clock, so it can remind you. Click the icon to open it, or right-click it to add a task or quit.',
+    'In Settings, near the top: which reminders show on this PC, whether the phone goes first, what closing the window does, and Start with Windows.',
+  ]),
   Release('1.18.1', 'December 2026', [
     'Windows: an update from Settings now keeps the app open until the installer is really running. If Windows blocks the installer (Smart App Control stops apps that aren\'t signed), the box says so and nothing closes.',
     'If an update stops part way, the old version opens again by itself, and the box says on the next start that the update didn\'t go through, and why.',

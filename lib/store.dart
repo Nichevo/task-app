@@ -26,6 +26,7 @@ import 'models.dart';
 import 'modes.dart';
 import 'native.dart';
 import 'places.dart';
+import 'pc_reminders.dart';
 import 'reminders.dart';
 import 'secrets.dart';
 import 'smart_lists.dart';
@@ -105,10 +106,23 @@ class AppStore extends ChangeNotifier {
     _updater = u;
     notifyListeners();
   }
+
+  /// Item 131: reminders on this Windows PC; set once the app has loaded.
+  PcReminders? get pc => _pc;
+  PcReminders? _pc;
+  set pc(PcReminders? p) {
+    _pc = p;
+    notifyListeners();
+  }
+
+  /// Item 131: this PC's choices for them.
+  final pcChoices = PcChoices();
+
   String syncStatus = 'Not connected';
   bool syncing = false;
   bool _syncAgain = false;
   DateTime? _lastSync;
+  DateTime? _polledAt;
 
   /// Item 53: Google sign-in on this device (device-only, never synced): the OAuth client's id and
   /// secret, typed in Settings, and the signed-in client.
@@ -268,6 +282,7 @@ class AppStore extends ChangeNotifier {
       dockList = s['dockList'] as String?;
       dockViewsOff.addAll([for (final x in s['dockViewsOff'] as List? ?? []) ?x as String?]);
       dockMax = ((s['dockMax'] as num?)?.toInt() ?? dockMaxDefault).clamp(dockMinLimit, dockMaxLimit);
+      pcChoices.read(s['pc']);
       calendarMode = s['calendarMode'] as String? ?? 'month';
       calendarMonths = ((s['calendarMonths'] as num?)?.toInt() ?? 0).clamp(0, 3);
       dayPlanTwoDays = s['dayPlanTwoDays'] as bool? ?? false;
@@ -503,6 +518,7 @@ class AppStore extends ChangeNotifier {
       if (dockList != null) 'dockList': dockList,
       if (dockMax != dockMaxDefault) 'dockMax': dockMax,
       if (dockViewsOff.isNotEmpty) 'dockViewsOff': dockViewsOff.toList(),
+      if (pcChoices.toJson() case final pc when pc.isNotEmpty) 'pc': pc,
       if (calendarMode != 'month') 'calendarMode': calendarMode,
       if (calendarMonths != 0) 'calendarMonths': calendarMonths,
       if (dayPlanTwoDays) 'dayPlanTwoDays': true,
@@ -597,10 +613,14 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Item 123: syncs only when the Dropbox copy changed since the last sync (asks for its
-  /// revision first, which is much smaller than the file). For Window Dock, every five minutes.
-  Future<void> pollDropbox() async {
+  /// revision first, which is much smaller than the file). For Window Dock and the reminders on a
+  /// PC, every five minutes; nothing happens when it was asked [unlessWithin] this long.
+  Future<void> pollDropbox({Duration? unlessWithin}) async {
     final db = dropbox;
     if (db == null || !db.isConnected || syncing) return;
+    final now = DateTime.now();
+    if (unlessWithin != null && _polledAt != null && now.difference(_polledAt!).abs() < unlessWithin) return;
+    _polledAt = now;
     try {
       if (await db.rev(DropboxClient.filePath) == db.lastRev) return;
     } catch (e) {

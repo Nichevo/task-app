@@ -16,6 +16,9 @@ bool RestoreWindowPlace(HWND window);
 // is brought up.
 void ShowWindowInPlace(HWND window, bool maximised, bool minimised);
 
+// Item 131: whether the window opens in its last place (on unless switched off).
+void WriteReopen(bool on);
+
 // Keeps the place the window has now.
 void SaveWindowPlace(HWND window);
 

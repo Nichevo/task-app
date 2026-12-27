@@ -897,7 +897,8 @@ class HomePageState extends State<HomePage> {
   /// Opens the view that was open when the app was closed (once the settings are loaded).
   void restoreView() {
     final v = DeskView.byName(store.deskView);
-    if (!isComputer || v == null || v == DeskView.tasks || !DeskView.shown.contains(v)) return;
+    if (!isComputer || !store.pcChoices.reopen) return;
+    if (v == null || v == DeskView.tasks || !DeskView.shown.contains(v)) return;
     if (_selectedId == null && _viewNow.value == DeskView.tasks) _goTo(v);
   }
 
@@ -935,7 +936,7 @@ class HomePageState extends State<HomePage> {
                         onCategory: (id) => _showOnly(category: id),
                         onList: (l) => _showOnly(list: l),
                         onFind: openCommandBox,
-                        onSettings: _openSettings,
+                        onSettings: openSettings,
                         onHide: () => store.setSidebarHidden(true),
                       ),
                     ),
@@ -968,7 +969,13 @@ class HomePageState extends State<HomePage> {
         ),
       );
 
-  void _openSettings() {
+  /// Item 131: the task list with only what is overdue, from a pop-up on a PC.
+  void openOverdue() {
+    _backToTasks();
+    store.setQuickFilter(QuickFilter.overdue);
+  }
+
+  void openSettings() {
     _backToTasks();
     _open(context, SettingsPage(store: store));
   }
@@ -1346,7 +1353,7 @@ class HomePageState extends State<HomePage> {
         if (modeNow.toolOn(ModeTool.starred))
           Command(Icons.star_outline, 'Starred emails', () => _open(context, StarredPage(store: store)), words: 'gmail'),
         Command(Icons.timer_outlined, 'Focus timer', openFocusTimer, words: 'pomodoro'),
-        Command(Icons.settings_outlined, 'Settings', _openSettings, words: 'options preferences'),
+        Command(Icons.settings_outlined, 'Settings', openSettings, words: 'options preferences'),
         for (final c in data.categories)
           Command(Icons.folder_outlined, c.name, () => _showOnly(category: c.id), detail: 'Category'),
         if (data.helperOn(Helper.smartLists))

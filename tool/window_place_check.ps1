@@ -47,6 +47,9 @@ function Move-App([int]$X, [int]$Y, [int]$W, [int]$H) {
 
 Write-Host "info  screen $([P.U]::GetSystemMetrics(0))x$([P.U]::GetSystemMetrics(1))"
 Remove-Item $key -Recurse -ErrorAction SilentlyContinue
+# Item 131: here closing the window closes the app (tool/background_check.ps1 tries the other way).
+New-Item 'HKCU:\Software\TaskBlocks' -Force | Out-Null
+Set-ItemProperty 'HKCU:\Software\TaskBlocks' KeepRunning 0 -Type DWord
 Open-App 'first start'
 Write-Host "info  first place $(Place)"
 

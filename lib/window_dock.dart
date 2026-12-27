@@ -276,6 +276,9 @@ class WindowDock {
 class WindowsLinks {
   static const _channel = MethodChannel('app.taskblocks/windows');
 
+  /// Item 131: the window was closed, and the app stays running by the clock.
+  VoidCallback? onHidden;
+
   final _links = StreamController<Uri>.broadcast();
   Stream<Uri> get links => _links.stream;
 
@@ -286,6 +289,7 @@ class WindowsLinks {
         final u = linkFrom([call.arguments as String]);
         if (u != null) _links.add(u);
       }
+      if (call.method == 'hidden') onHidden?.call();
       return null;
     });
     _channel.invokeMethod<void>('ready').catchError((Object e) => debugPrint('Windows links: $e'));

@@ -38,6 +38,9 @@ function Copies { @(Get-Process task_blocks -ErrorAction SilentlyContinue).Count
 function Read-Feed { Get-Content -Raw $feed | ConvertFrom-Json }
 function Listed { (Read-Feed).tasks.id }
 
+# Item 131: here closing the window closes the app (tool/background_check.ps1 tries the other way).
+New-Item 'HKCU:\Software\TaskBlocks' -Force | Out-Null
+Set-ItemProperty 'HKCU:\Software\TaskBlocks' KeepRunning 0 -Type DWord
 Start-Process $Exe
 Wait-For 'the list is written' { (Listed).Count -eq 4 } 60
 $w = Window
