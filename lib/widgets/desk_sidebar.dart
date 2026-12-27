@@ -7,6 +7,7 @@ import '../screens/smart_list_page.dart';
 import '../smart_lists.dart';
 import '../store.dart';
 import 'mode_chip.dart';
+import 'mouse_drag.dart';
 import 'update_box.dart';
 
 /// Item 124: the sidebar on a computer: the focus mode, the command box, every view, the
@@ -183,7 +184,7 @@ class DeskSidebar extends StatelessWidget {
                   onReorderItem: store.moveSmartList,
                   children: [
                     for (final (i, l) in lists.indexed)
-                      ReorderableDelayedDragStartListener(
+                      HoldDragStart(
                         key: ValueKey(l.id),
                         index: i,
                         child: _Row(

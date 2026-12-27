@@ -2323,3 +2323,20 @@ The fourth of the Windows screens the owner picked. Until now a PC showed no rem
   "Tell me about new versions" from the mock-up is the box's own checkbox.
 - Tests: `test/pc_reminders_test.dart`; `tool/background_check.ps1` on the Windows runner starts the
   real exe hidden, closes and reopens it, waits for a reminder and quits from the icon's menu.
+
+### 132: drag with the mouse without holding (version 1.19.2)
+
+Most drags came from the phone, where a finger has to hold first because it also scrolls and swipes.
+With a mouse that felt stuck.
+
+- `lib/widgets/mouse_drag.dart`: `HoldDraggable` and `HoldDragStart` take the place of Flutter's
+  `LongPressDraggable` and `ReorderableDelayedDragStartListener`. A mouse starts the drag after
+  5 pixels; any other pointer holds as before. `MouseDrag` adds the same to what follows the pointer
+  itself: Day plan blocks and Gantt bars. It goes by the pointer, not by the platform, so a mouse on a
+  tablet works too, and so does a touch screen on a PC.
+- `SlipDraggable` is for what could be dragged at once already (board, week planner, month cells). A
+  click there was lost when the mouse moved more than one pixel; now up to 5.
+- **Swiping a task** in the list to tick it off or delete it is off on a computer: it would win from a
+  sideways drag to the Day plan.
+- The card that is dragged hangs close to the pointer on a computer, where a row can be much wider.
+- Tests: `test/mouse_drag_test.dart`.

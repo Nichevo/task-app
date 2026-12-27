@@ -4,9 +4,11 @@ import 'package:intl/intl.dart';
 
 import '../gantt.dart' show addDays, daysBetween, deadlineTrouble;
 import '../holidays.dart';
+import '../desktop.dart';
 import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
+import '../widgets/mouse_drag.dart';
 import '../widgets/task_block.dart';
 import '../widgets/task_colors.dart';
 import '../widgets/task_menu.dart';
@@ -442,7 +444,7 @@ class _CalendarPageState extends State<CalendarPage> {
     if (d.faded || d.step != null || d.deadline != null) return tip;
     return TaskMenuArea(
       task: d.task,
-      child: Draggable<Task>(
+      child: SlipDraggable<Task>(
         data: d.task,
         feedback: Material(
           elevation: 4,
@@ -493,7 +495,7 @@ class _CalendarPageState extends State<CalendarPage> {
                           .push(MaterialPageRoute(builder: (_) => TaskPage(store: store, task: d.task))),
                     )
                   else
-                  LongPressDraggable<Task>(
+                  HoldDraggable<Task>(
                     data: d.task,
                     feedback: Material(
                       elevation: 4,
@@ -526,7 +528,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   ),
                 const SizedBox(height: 8),
                 Center(
-                  child: Text('Long-press a task and drop it on another day to move it.',
+                  child: Text('${isComputer ? 'Drag a task to' : 'Long-press a task and drop it on'} another day to move it.',
                       style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
                 ),
               ]),

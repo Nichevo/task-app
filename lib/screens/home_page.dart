@@ -25,6 +25,7 @@ import '../widgets/what_now_sheet.dart';
 import 'template_page.dart';
 import 'weekly_review_page.dart';
 import 'wrap_up_page.dart';
+import '../widgets/mouse_drag.dart';
 import '../widgets/plan_time_sheet.dart';
 import '../widgets/add_dialogs.dart';
 import '../widgets/mode_chip.dart';
@@ -783,8 +784,8 @@ class HomePageState extends State<HomePage> {
   /// Let go with the pane narrower than this and it shuts.
   static const _closeBelow = 0.15;
 
-  /// The side panel shows the Day plan: pressing and holding a task drags it onto a time there
-  /// (the handle on the right still reorders the list).
+  /// The side panel shows the Day plan: pressing and holding a task (or just dragging it with a
+  /// mouse) takes it to a time there (the handle on the right still reorders the list).
   bool _planDrag = false;
 
   /// Item 59: on going from narrow to wide (unfolding the Fold), open what Settings asks for.
@@ -1899,7 +1900,7 @@ class HomePageState extends State<HomePage> {
     final block = _block(t, i, now, waitingFor, drag);
     if (_planDrag) return KeyedSubtree(key: ValueKey(t.id), child: _toPlan(t, block, now));
     return drag
-        ? ReorderableDelayedDragStartListener(key: ValueKey(t.id), index: i, child: block)
+        ? HoldDragStart(key: ValueKey(t.id), index: i, child: block)
         : KeyedSubtree(key: ValueKey(t.id), child: block);
   }
 
@@ -1907,7 +1908,7 @@ class HomePageState extends State<HomePage> {
   Widget _toPlan(Task t, Widget block, DateTime now) {
     final item = TrayItem(t, 'From the list');
     final minutes = item.minutes(data);
-    return LongPressDraggable<TrayItem>(
+    return HoldDraggable<TrayItem>(
       data: item,
       feedback: Material(
         color: Colors.transparent,
@@ -1947,7 +1948,12 @@ class HomePageState extends State<HomePage> {
   Widget _swipeBlock(Task t, int i, DateTime now, String? waitingFor, bool drag) {
     return Dismissible(
         key: ValueKey('swipe-${t.id}'),
-        direction: waitingFor == null ? DismissDirection.horizontal : DismissDirection.endToStart,
+        // With a mouse, sideways is a drag to the Day plan, not a swipe that ticks off or deletes.
+        direction: isComputer
+            ? DismissDirection.none
+            : waitingFor == null
+                ? DismissDirection.horizontal
+                : DismissDirection.endToStart,
         background: const _SwipeBackground(
             color: Color(0xFF2E7D32), icon: Icons.check, alignment: Alignment.centerLeft),
         secondaryBackground: const _SwipeBackground(

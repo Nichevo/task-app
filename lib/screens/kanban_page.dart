@@ -10,6 +10,7 @@ import '../pace.dart';
 import '../store.dart';
 import '../task_list.dart';
 import '../widgets/card_shading.dart';
+import '../widgets/mouse_drag.dart';
 import '../widgets/task_colors.dart';
 import '../widgets/task_menu.dart';
 import 'settings_page.dart' show askText;
@@ -769,7 +770,7 @@ class _KanbanPageState extends State<KanbanPage> {
     );
     final ghost = Opacity(opacity: 0.3, child: card);
     if (!_touch) {
-      return Draggable<BoardDrag>(
+      return SlipDraggable<BoardDrag>(
           key: ValueKey('kcard-$key'), data: d, feedback: feedback, childWhenDragging: ghost, child: card);
     }
     final swipeable = Dismissible(
