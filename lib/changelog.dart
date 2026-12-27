@@ -9,6 +9,12 @@ class Release {
 }
 
 const releases = [
+  Release('1.20.0', 'December 2026', [
+    'New on a computer: a Work summary, at the bottom of the views in the sidebar. It writes a short report of what you finished, what is in progress, what is late or at risk, what comes next and the time you spent, for this week, last week, this month or the days you pick.',
+    'Choose which categories and sections go in, and whether it is written as bullet points or as short paragraphs. The app remembers your choices on this device. A category you make later stays out until you tick it.',
+    'Click any line to change the wording, or empty it to take it out. Your words stay until you put the app\'s own back.',
+    'Copy puts it on the clipboard, on Windows with its headings, lists and table, ready to paste into an email, a chat or a document. New email opens your mail app with the summary in it, and Save as Word makes a Word file.',
+  ]),
   Release('1.19.2', 'December 2026', [
     'With a mouse, things now move as soon as you drag them, without holding first: tasks in the list, the Matrix, the Calendar and the Day plan, blocks on the Day plan, bars on the Gantt chart, and your lists in the sidebar. A finger still holds first, so it can scroll and swipe.',
     'A click that slips a few pixels now counts as a click everywhere you can drag, also on the board and in the week planner.',

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,7 +22,7 @@ String keyHint(String key) => '${_mac ? 'Cmd' : 'Ctrl'} $key';
 bool get commandHeld =>
     _mac ? HardwareKeyboard.instance.isMetaPressed : HardwareKeyboard.instance.isControlPressed;
 
-/// Item 124: the views in the sidebar, in order; Ctrl 1 to 9 switch between them.
+/// Item 124: the views in the sidebar, in order; Ctrl 1 to 9 switch between the first nine.
 enum DeskView {
   tasks('Tasks', Icons.checklist, null),
   table('Table', Icons.table_rows_outlined, null), // Item 128.
@@ -30,7 +32,8 @@ enum DeskView {
   calendar('Calendar', Icons.calendar_month_outlined, ModeTool.calendar),
   dayPlan('Day plan', Icons.view_day_outlined, ModeTool.dayPlan),
   week('Week planner', Icons.view_week_outlined, ModeTool.dayPlan), // Item 130.
-  stats('Statistics', Icons.bar_chart, ModeTool.stats);
+  stats('Statistics', Icons.bar_chart, ModeTool.stats),
+  summary('Work summary', Icons.summarize_outlined, ModeTool.stats); // Item 133.
 
   const DeskView(this.label, this.icon, this.tool);
 
@@ -57,7 +60,7 @@ List<(String, List<(String, String)>)> keyboardShortcuts() => [
           ('New task', keyHint('N')),
           ('Find or do anything', keyHint('K')),
           ('Search tasks and notes', keyHint('F')),
-          ('Switch view, top to bottom', '${keyHint('1')} to ${DeskView.shown.length}'),
+          ('Switch view, top to bottom', '${keyHint('1')} to ${min(9, DeskView.shown.length)}'),
           ('Show or hide the sidebar', keyHint('B')),
           ('Undo', keyHint('Z')),
           ('Show this list', 'F1'),

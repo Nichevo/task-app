@@ -37,6 +37,7 @@ import 'task_list.dart';
 import 'task_table.dart' show TableLook;
 import 'window_dock.dart' show dockMaxDefault, dockMinLimit, dockMaxLimit;
 import 'work_meetings.dart';
+import 'work_summary.dart';
 
 /// Holds the app's data, saves it to disk on every change and syncs it with Dropbox.
 /// Item 74: the icons the top bar can show, in order. Each can be switched off in Settings.
@@ -771,6 +772,17 @@ class AppStore extends ChangeNotifier {
     unawaited(saveDeviceSettings());
   }
 
+  /// Item 133: what goes in the work summary, and the lines worded by hand.
+  SummaryLook summaryLook = const SummaryLook();
+  bool _summarySet = false;
+
+  void setSummaryLook(SummaryLook look) {
+    summaryLook = look;
+    _summarySet = true;
+    notifyListeners();
+    unawaited(saveDeviceSettings());
+  }
+
   /// The view that was open last (a [DeskView] name), opened again when the app starts.
   String? deskView;
 
@@ -786,6 +798,7 @@ class AppStore extends ChangeNotifier {
         if (deskPanelShare != null) 'deskPanelShare': deskPanelShare,
         if (statsHidden.isNotEmpty) 'statsHidden': statsHidden.toList(),
         if (_tableSet) 'table': tableLook.toJson(),
+        if (_summarySet) 'summary': summaryLook.toJson(),
         if (panelStart != PanelView.agenda) 'panelStart': panelStart.name,
         if (panelRemember) 'panelRemember': true,
         if (panelRemember) 'panelLast': panelView.name,
@@ -822,6 +835,10 @@ class AppStore extends ChangeNotifier {
     if (s['table'] case final Map table) {
       tableLook = TableLook.fromJson(table);
       _tableSet = true;
+    }
+    if (s['summary'] case final Map summary) {
+      summaryLook = SummaryLook.fromJson(summary);
+      _summarySet = true;
     }
     sidebarHidden = s['sidebarHidden'] == true;
     deskListShare = share('deskListShare');

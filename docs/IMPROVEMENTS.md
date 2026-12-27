@@ -2340,3 +2340,32 @@ With a mouse that felt stuck.
   sideways drag to the Day plan.
 - The card that is dragged hangs close to the pointer on a computer, where a row can be much wider.
 - Tests: `test/mouse_drag_test.dart`.
+
+### 133: work summary to send or paste (version 1.20.0)
+
+A tenth view in the sidebar, on computers only (Ctrl 1 to 9 were taken; Ctrl K finds it).
+
+- `lib/work_summary.dart` has the rules, `lib/screens/summary_page.dart` the page and
+  `lib/summary_export.dart` the text, HTML and Word forms. What is chosen (`SummaryLook`) is kept on the
+  device.
+- **Finished** comes from the record of what was ticked off, so it survives the archive clean-up. A
+  repeating task is one line with how many times.
+- **In progress** needs a sign of it: the board's In progress column, or a step, day, planned time or
+  focus time in the period. Having some steps done once is not enough.
+- **Late or at risk:** past its date, in the board's Blocked column, or Behind (the same verdict as on
+  the cards). Such a task isn't in the other two lists.
+- **Next week** runs from today to the end of next week. When something in it is still this week, the
+  heading says Coming up. For last week it is This week, for a month Next month.
+- **Time spent:** per day the focus timer or the ticked planned times, whichever is more. A task
+  finished in the period counts the real time filled in, less what was spent before the period. Planned
+  is its planned times in the period, or else the estimate of what was finished.
+- **Categories** are all in until some are chosen. After that a new category stays out until it is
+  ticked, because this gets sent to other people.
+- **Wording by hand** is kept per period and line, for the last six periods, so this week's words are
+  still there on Monday as last week's.
+- **Copy** on Windows puts "HTML Format" and plain text on the clipboard (`windows/runner/clipboard.cpp`),
+  because Flutter's own clipboard only takes plain text. Elsewhere it is plain text.
+- **New email** is a `mailto:` address. Above 1,900 characters Windows and Outlook cut it off, so then the
+  summary is copied and only the subject is filled in.
+- The zip part of `lib/xlsx.dart` moved to `lib/office_file.dart`, shared with the Word file.
+- Tests: `test/work_summary_test.dart`.

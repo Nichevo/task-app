@@ -46,6 +46,7 @@ On a computer there is a sidebar, with the list, the open task and the right-han
 - **Table** (on a computer): every open task as a row you can sort, group, filter and change in place, several at once, with an export to Excel.
 - **Week planner** (on a computer): seven days side by side with your work meetings. Drag tasks onto a day, move and stretch them, or let Plan my week suggest times.
 - **Statistics** (menu): done per week, on-time share, typical time to finish, open tasks over time, totals per category and your streak.
+- **Work summary** (on a computer): a short report of what you finished, what is in progress, late or next, and the time spent. Reword any line, then copy it, email it or save it as Word.
 - **Calendar** (icon, top right): a month or week view with a coloured dot per task due. Tap a day to see its tasks; long-press and drop a task on another day to move it.
 - **Automatic categories**: a new task gets a category from a #tag, from keywords you give each category, or by learning from tasks you've already filed. It shows as a chip you can change or drop. Settings → Auto category: Off, Suggest or Apply.
 - **More ways to add tasks**: share text from any app to Task Blocks; paste a list (one task per line); "OK Google, note to self…"; take a **photo of a written list** (read on the phone); or write lines to `inbox.txt` in the app's Dropbox folder.
