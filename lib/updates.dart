@@ -119,7 +119,26 @@ class Updater extends ChangeNotifier {
   bool get busy => progress != null || closing;
 
   File get _file => File('${dir.path}/updates.json');
-  Directory get _folder => Directory('${dir.path}/updates');
+  /// 1.20.1: downloads, the installer's log and its temporary files go in an `updates` folder
+  /// next to the app's exe (for the owner, under D:\TaskBlocks-windows), not among the tasks in
+  /// %APPDATA%. Only if that folder can't be written to does it fall back to the app's data folder.
+  Directory get _folder => _updates ?? _legacy;
+  Directory? _updates;
+  Directory get _legacy => Directory('${dir.path}/updates');
+
+  Future<Directory> _pickFolder() async {
+    if (exePath.isEmpty) return _legacy;
+    final d = Directory('${File(exePath).parent.path}/updates');
+    try {
+      await d.create(recursive: true);
+      final probe = File('${d.path}/.write-test');
+      await probe.writeAsString('');
+      await probe.delete();
+      return d;
+    } catch (_) {
+      return _legacy;
+    }
+  }
 
   Timer? _timer;
 
@@ -143,10 +162,14 @@ class Updater extends ChangeNotifier {
     previous = j['previous'] as String?;
     since = DateTime.tryParse(j['since'] as String? ?? '');
     final last = j['current'] as String?;
-    // Item 126 fix: an update that was started but didn't go through says so.
-    await _checkLastUpdate();
+    _updates = await _pickFolder();
+    // Item 126 fix: an update that was started but didn't go through says so (also one started
+    // by a version that kept its updates folder with the data).
+    await _checkLastUpdate(_folder);
+    if (problem == null && _folder.path != _legacy.path) await _checkLastUpdate(_legacy);
     // An installer left from before (updated, or stopped) is no longer needed.
     await _empty();
+    if (_folder.path != _legacy.path) await _delete(_legacy);
     if (last != current) {
       // A new version (or the first start with this): note both and the time.
       justUpdated = last != null;
@@ -161,12 +184,13 @@ class Updater extends ChangeNotifier {
   File get _log => File('${_folder.path}/install.log');
 
   /// After an update was started: if this isn't the version it was to install, says why.
-  Future<void> _checkLastUpdate() async {
+  Future<void> _checkLastUpdate(Directory folder) async {
     try {
-      if (!await _pending.exists()) return;
-      final to = (jsonDecode(await _pending.readAsString()) as Map)['to'] as String?;
+      final pending = File('${folder.path}/pending.json'), logFile = File('${folder.path}/install.log');
+      if (!await pending.exists()) return;
+      final to = (jsonDecode(await pending.readAsString()) as Map)['to'] as String?;
       if (to == null || compareVersions(current, to) >= 0) return;
-      final log = await _log.exists() ? await _log.readAsString() : '';
+      final log = await logFile.exists() ? await logFile.readAsString() : '';
       problem = 'The update to $to didn\'t go through, so this is still $current. ${installerReason(log)}';
     } catch (e) {
       debugPrint('last update: $e');
@@ -381,9 +405,11 @@ class Updater extends ChangeNotifier {
     }
   }
 
-  Future<void> _empty() async {
+  Future<void> _empty() => _delete(_folder);
+
+  Future<void> _delete(Directory d) async {
     try {
-      if (await _folder.exists()) await _folder.delete(recursive: true);
+      if (await d.exists()) await d.delete(recursive: true);
     } catch (e) {
       debugPrint('updates folder: $e');
     }

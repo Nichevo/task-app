@@ -2192,17 +2192,19 @@ locked DLL ("Access is denied", silent mode cancels), and rolled back. `[Install
   earlier install's, else the default) can be opened for writing, up to 60 seconds.
 - No `[InstallDelete]` any more. `tool/update_check.ps1` checks `data\flutter_assets` after an update.
 
-#### Item 126 fix 3 (version 1.20.1): the installer's helper outside Temp
+#### Item 126 fix 3 (version 1.20.1): nothing of an update in Temp or with the tasks
 
-App Control on the owner's PC blocks the helper an Inno Setup installer unpacks (`is-*.tmp\*.tmp`)
-in the normal Temp folder, but allows the app's own updates folder. The update now makes
-`updates\tmp` and starts the installer with `TMP` and `TEMP` pointing there (owner's request).
-The folder goes with the rest of `updates` on the next start.
-- A hand install had the same block. Each release now also has `Install-TaskBlocks.cmd`
-  (`windows/installer/`), which copies the -setup.exe next to it into the app's `updates` folder
-  and runs it from there with `TMP`/`TEMP` in `updates\tmp` (Device Guard on the owner's PC also
-  blocked the setup.exe itself in a user folder; arguments are passed on), and `TaskBlocks_<version>_x64.zip`, the app to unpack
-  into a folder by hand. The Windows job tries the script with a silent install.
+App Control (Device Guard) on the owner's PC blocks programs in the Temp folder, where an Inno Setup
+installer unpacks its helper, and in user folders; the app's own folder (D:\TaskBlocks-windows)
+is allowed, and the owner wants everything kept there.
+
+- The `updates` folder (download, `install.log`, `pending.json`, `tmp`) is now next to
+  task_blocks.exe; only if that can't be written to is it with the data, as before. One left with
+  the data by an older version is still read for a failed update and then removed.
+- The installer starts with `TMP` and `TEMP` set to `updates\tmp`.
+- Hand installs: each release also has `Install-TaskBlocks.cmd` (`windows/installer/`): beside
+  the -setup.exe it runs it with `TMP`/`TEMP` in a `tmp` folder there (arguments are passed on);
+  and `TaskBlocks_<version>_x64.zip` to unpack by hand. The Windows job tries the script.
 
 ### 127: more than one month on the computer calendar, with light lines (version 1.15.3)
 

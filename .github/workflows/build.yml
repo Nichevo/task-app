@@ -98,17 +98,20 @@ jobs:
       - run: ./tool/update_check.ps1 -Setup (Get-Item build/installer/*-setup.exe).FullName
         shell: pwsh
         timeout-minutes: 10
-      # 1.20.1: the script for a hand install puts the installer's helper in the updates folder.
+      # 1.20.1: the script for a hand install keeps the installer's helper beside it, not in Temp.
       - name: Install-TaskBlocks.cmd
         shell: pwsh
         timeout-minutes: 5
         run: |
           Get-Process task_blocks -ErrorAction SilentlyContinue | Stop-Process -Force
+          $here = Join-Path $env:RUNNER_TEMP 'hand install'
+          New-Item -ItemType Directory -Force $here | Out-Null
+          Copy-Item build\installer\Install-TaskBlocks.cmd, build\installer\*-setup.exe $here
           $log = Join-Path $env:RUNNER_TEMP 'cmd-install.log'
-          cmd /c "build\installer\Install-TaskBlocks.cmd" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=$log"
+          cmd /c "`"$here\Install-TaskBlocks.cmd`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `"/LOG=$log`""
           $line = Select-String -Path $log -Pattern 'Created temporary directory: (.*)' | Select-Object -First 1
           $dir = $line.Matches[0].Groups[1].Value
-          $want = Join-Path $env:APPDATA 'Task Blocks\task_blocks\updates\tmp\'
+          $want = Join-Path $here 'tmp\'
           if (-not $dir.StartsWith($want)) { throw "FAILED: the helper went to $dir" }
           if (-not (Select-String -Quiet -Path $log -Pattern 'Installation process succeeded')) { throw 'FAILED: the install did not finish' }
           Write-Host "ok    installed by the script, helper in $dir"
