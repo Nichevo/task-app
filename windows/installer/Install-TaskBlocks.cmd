@@ -1,6 +1,6 @@
 @echo off
-rem Task Blocks: runs the installer with its temporary files in the app's own updates folder
-rem instead of the Windows Temp folder, which App Control on some PCs blocks.
+rem Task Blocks: runs the installer from the app's own updates folder, with its temporary files
+rem there too, instead of Downloads and the Windows Temp folder, which App Control on some PCs blocks.
 rem Put this file in the same folder as TaskBlocks_<version>_x64-setup.exe and double-click it.
 setlocal
 set "HERE=%~dp0"
@@ -11,11 +11,14 @@ if not defined SETUP (
   pause
   exit /b 1
 )
-set "TMP=%APPDATA%\Task Blocks\task_blocks\updates\tmp"
+set "UPD=%APPDATA%\Task Blocks\task_blocks\updates"
+set "TMP=%UPD%\tmp"
 set "TEMP=%TMP%"
 if not exist "%TMP%" mkdir "%TMP%"
-echo Installing from "%SETUP%"
-echo with temporary files in "%TMP%"
-start "" /wait "%SETUP%" %*
+for %%f in ("%SETUP%") do set "NAME=%%~nxf"
+copy /y "%SETUP%" "%UPD%\%NAME%" >nul
+echo Installing "%NAME%" from "%UPD%"
+start "" /wait "%UPD%\%NAME%" %*
+del "%UPD%\%NAME%" 2>nul
 rmdir /s /q "%TMP%" 2>nul
 endlocal
