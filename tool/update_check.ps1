@@ -75,7 +75,7 @@ try {
   Wait-For 'the app closed by itself' { $first.HasExited } 30
   # 1.20.1: the installer's helper is unpacked in the updates folder next to the app, not Temp.
   $log = Join-Path $folder 'updates\install.log'
-  $line = try { Select-String -Path $log -Pattern 'Created temporary directory: (.*)' | Select-Object -First 1 } catch { $null }
+  $line = try { Select-String -Path $log -Pattern 'Created (?:protected )?temporary directory: (.*)' | Select-Object -First 1 } catch { $null }
   if ($line) {
     $tmpDir = $line.Matches[0].Groups[1].Value
     if ($tmpDir -notlike "$folder\updates\tmp\*") { throw "FAILED: the installer unpacked into $tmpDir" }

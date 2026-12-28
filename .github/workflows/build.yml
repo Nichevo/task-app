@@ -110,7 +110,7 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'cmd-install.log'
           cmd /c "`"$here\Install-TaskBlocks.cmd`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `"/LOG=$log`""
           if (-not (Test-Path $log)) { throw "FAILED: no install log at $log" }
-          $line = Select-String -Path $log -Pattern 'Created temporary directory: (.*)' | Select-Object -First 1
+          $line = Select-String -Path $log -Pattern 'Created (?:protected )?temporary directory: (.*)' | Select-Object -First 1
           if (-not $line) { Get-Content $log | Write-Host; throw 'FAILED: the log has no temporary directory line' }
           $dir = $line.Matches[0].Groups[1].Value
           $want = Join-Path $here 'tmp\'
