@@ -11,6 +11,7 @@ class Release {
 const releases = [
   Release('1.20.1', 'December 2026', [
     'Windows: an update now unpacks the installer\'s helper in the app\'s own updates folder instead of the Windows Temp folder, so App Control rules that block programs in Temp no longer stop it.',
+    'For a first install on such a PC, each version on GitHub now also has Install-TaskBlocks.cmd, which runs the installer the same way, and a .zip of the app to unpack into a folder yourself.',
   ]),
   Release('1.20.0', 'December 2026', [
     'New on a computer: a Work summary, at the bottom of the views in the sidebar. It writes a short report of what you finished, what is in progress, what is late or at risk, what comes next and the time you spent, for this week, last week, this month or the days you pick.',

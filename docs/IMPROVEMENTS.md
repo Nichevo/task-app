@@ -2198,6 +2198,10 @@ App Control on the owner's PC blocks the helper an Inno Setup installer unpacks 
 in the normal Temp folder, but allows the app's own updates folder. The update now makes
 `updates\tmp` and starts the installer with `TMP` and `TEMP` pointing there (owner's request).
 The folder goes with the rest of `updates` on the next start.
+- A hand install had the same block. Each release now also has `Install-TaskBlocks.cmd`
+  (`windows/installer/`), which runs the -setup.exe next to it with `TMP`/`TEMP` in that same
+  `updates\tmp` (arguments are passed on), and `TaskBlocks_<version>_x64.zip`, the app to unpack
+  into a folder by hand. The Windows job tries the script with a silent install.
 
 ### 127: more than one month on the computer calendar, with light lines (version 1.15.3)
 
