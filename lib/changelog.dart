@@ -9,6 +9,10 @@ class Release {
 }
 
 const releases = [
+  Release('1.20.1', 'December 2026', [
+    'Windows: an update now keeps everything next to the app: the download, the installer\'s log and its temporary files go in an "updates" folder beside task_blocks.exe, not in the Windows Temp folder or with your tasks. App Control rules that block programs in Temp no longer stop it.',
+    'For a first install on such a PC, each version on GitHub now also has Install-TaskBlocks.cmd: put it beside the installer and run it, and the installer\'s temporary files stay in that folder. There is also a .zip of the app to unpack into your own folder.',
+  ]),
   Release('1.20.0', 'December 2026', [
     'New on a computer: a Work summary, at the bottom of the views in the sidebar. It writes a short report of what you finished, what is in progress, what is late or at risk, what comes next and the time you spent, for this week, last week, this month or the days you pick.',
     'Choose which categories and sections go in, and whether it is written as bullet points or as short paragraphs. The app remembers your choices on this device. A category you make later stays out until you tick it.',

@@ -85,12 +85,17 @@ void main() {
       dir: dir,
       current: current,
       client: client,
-      exePath: r'C:\Apps\task_blocks.exe',
+      exePath: '${dir.path}/app/task_blocks.exe',
       installerStartWait: const Duration(milliseconds: 600),
       isRunning: (_) async => true,
       stop: (pid) async => stopped?.add(pid),
-      startInstaller: (p, args) async {
+      startInstaller: (p, args, env) async {
         if (fails != null) throw fails;
+        // 1.20.1: the installer's own temporary files go in the updates folder.
+        final tmp = Directory('${dir.path}/app/updates/tmp');
+        expect(tmp.existsSync(), isTrue);
+        expect(env, {'TMP': env['TMP'], 'TEMP': env['TMP']});
+        expect(Directory(env['TMP']!).absolute.path.replaceAll('\\', '/'), tmp.absolute.path.replaceAll('\\', '/'));
         starts.add('$p ${args.join(' ')}');
         expect(File(p).readAsBytesSync(), bytes);
         final log = args.firstWhere((a) => a.startsWith('/LOG=')).substring(5);
@@ -118,17 +123,17 @@ void main() {
     expect(u.problem, isNull);
     expect((saved, closed), (1, 1));
     expect(starts.single, contains('TaskBlocks_1.16.0_x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /RELAUNCH /LOG='));
-    expect(starts.single, contains(r' /OLDEXE=C:\Apps\task_blocks.exe'));
-    if (Platform.isWindows) expect(starts.single, endsWith(r' /DIR=C:\Apps'));
-    expect(Directory('${dir.path}/updates').listSync().map((f) => f.path.split(Platform.pathSeparator).last).toSet(),
-        {'TaskBlocks_1.16.0_x64-setup.exe', 'install.log', 'pending.json'});
+    expect(starts.single, contains(' /OLDEXE=${dir.path}/app/task_blocks.exe'));
+    expect(starts.single, endsWith(' /DIR=${File('${dir.path}/app/task_blocks.exe').parent.path}'));
+    expect(Directory('${dir.path}/app/updates').listSync().map((f) => f.path.split(Platform.pathSeparator).last).toSet(),
+        {'TaskBlocks_1.16.0_x64-setup.exe', 'install.log', 'pending.json', 'tmp'});
 
     // Item 126 fix: the next start is the new version: nothing to say, and the folder is emptied.
-    final next = Updater(dir: dir, current: '1.16.0');
+    final next = Updater(dir: dir, current: '1.16.0', exePath: '${dir.path}/app/task_blocks.exe');
     await next.load();
     expect(next.problem, isNull);
     expect(next.justUpdated, isTrue);
-    expect(Directory('${dir.path}/updates').existsSync(), isFalse);
+    expect(Directory('${dir.path}/app/updates').existsSync(), isFalse);
   });
 
   test('item 126 fix: an installer that never really starts doesn\'t close the app', () async {
@@ -144,7 +149,7 @@ void main() {
     expect(closed, 0);
     expect(u.problem, contains('Windows blocked the installer'));
     expect(u.busy, isFalse);
-    expect(Directory('${dir.path}/updates').existsSync(), isFalse);
+    expect(Directory('${dir.path}/app/updates').existsSync(), isFalse);
   });
 
   test('item 126 fix: a blocked installer (error 4551) in plain words', () async {
@@ -163,7 +168,7 @@ void main() {
     File('${folder.path}/pending.json').writeAsStringSync(jsonEncode({'to': '1.16.0'}));
     File('${folder.path}/install.log').writeAsStringSync('2026-12-27 12:50:01.123   Log opened.\n'
         '2026-12-27 12:51:01.456   Task Blocks did not close; nothing was installed.\n');
-    final u = Updater(dir: dir, current: '1.15.2');
+    final u = Updater(dir: dir, exePath: '', current: '1.15.2');
     await u.load();
     expect(u.problem, 'The update to 1.16.0 didn\'t go through, so this is still 1.15.2. '
         'The installer waited for the app to close, but it didn\'t, so nothing was installed.');
@@ -188,7 +193,7 @@ void main() {
     expect(saved, 0);
     expect(starts, isEmpty);
     expect(u.busy, isFalse);
-    expect(Directory('${dir.path}/updates').existsSync(), isFalse);
+    expect(Directory('${dir.path}/app/updates').existsSync(), isFalse);
   });
 
   test('a failed save stops the update', () async {
@@ -201,32 +206,42 @@ void main() {
     expect(u.problem, contains('couldn\'t be saved'));
     expect(starts, isEmpty);
     expect(closed, 0);
-    expect(Directory('${dir.path}/updates').existsSync(), isFalse);
+    expect(Directory('${dir.path}/app/updates').existsSync(), isFalse);
   });
 
   test('a new version is noticed once, and the updates folder is empty afterwards', () async {
-    final first = Updater(dir: dir, current: '1.15.1', clock: () => DateTime(2026, 12, 1));
+    final first = Updater(dir: dir, exePath: '', current: '1.15.1', clock: () => DateTime(2026, 12, 1));
     await first.load();
     expect(first.justUpdated, isFalse); // The first start with this isn't an update.
     Directory('${dir.path}/updates').createSync();
     File('${dir.path}/updates/TaskBlocks_1.15.2_x64-setup.exe').writeAsStringSync('x');
 
-    final second = Updater(dir: dir, current: '1.15.2', clock: () => DateTime(2026, 12, 26, 18, 2));
+    final second = Updater(dir: dir, exePath: '', current: '1.15.2', clock: () => DateTime(2026, 12, 26, 18, 2));
     await second.load();
     expect(second.justUpdated, isTrue);
     expect(second.previous, '1.15.1');
     expect(second.since, DateTime(2026, 12, 26, 18, 2));
     expect(Directory('${dir.path}/updates').existsSync(), isFalse);
 
-    final third = Updater(dir: dir, current: '1.15.2');
+    final third = Updater(dir: dir, exePath: '', current: '1.15.2');
     await third.load();
     expect(third.justUpdated, isFalse);
     expect(third.previous, '1.15.1');
     expect(third.since, DateTime(2026, 12, 26, 18, 2));
   });
 
+  test('1.20.1: the updates folder is next to the app; one left with the data is still read and removed', () async {
+    final old = Directory('${dir.path}/updates')..createSync();
+    File('${old.path}/pending.json').writeAsStringSync(jsonEncode({'to': '1.20.0'}));
+    final u = Updater(dir: dir, exePath: '${dir.path}/app/task_blocks.exe', current: '1.19.1');
+    await u.load();
+    expect(u.problem, startsWith('The update to 1.20.0 didn\'t go through'));
+    expect(old.existsSync(), isFalse);
+    expect(Directory('${dir.path}/app/updates').existsSync(), isFalse); // Emptied until an update.
+  });
+
   test('offline: quiet for the timed look, said after Look now', () async {
-    final u = Updater(dir: dir, current: '1.15.2', client: MockClient((_) async => throw const SocketException('offline')));
+    final u = Updater(dir: dir, exePath: '', current: '1.15.2', client: MockClient((_) async => throw const SocketException('offline')));
     await u.load();
     expect(await u.check(quiet: true), isFalse);
     expect(u.problem, isNull);
@@ -237,6 +252,7 @@ void main() {
   test('rate limit in plain words', () async {
     final u = Updater(
         dir: dir,
+        exePath: '',
         current: '1.15.2',
         client: MockClient((_) async => http.Response('', 403, headers: {'x-ratelimit-remaining': '0'})));
     await u.load();
@@ -245,7 +261,7 @@ void main() {
   });
 
   testWidgets('the box shows a new version, and the sidebar button', (tester) async {
-    final u = Updater(dir: dir, current: '1.15.1');
+    final u = Updater(dir: dir, exePath: '', current: '1.15.1');
     u.list = parseReleases([rel('v1.15.2', [1], notes: 'Update from Settings'), rel('v1.15.1', [2], notes: 'Dock views')], allowed: dl);
     u.checkedAt = DateTime(2026, 12, 26, 20);
     await tester.pumpWidget(MaterialApp(

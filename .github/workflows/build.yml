@@ -85,15 +85,39 @@ jobs:
           if (-not (Test-Path "$inno\ISCC.exe")) { choco install innosetup -y --no-progress }
           & "$inno\ISCC.exe" /Qp "/DAppVersion=$v" windows\installer\task_blocks.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          # 1.20.1: for a PC whose App Control blocks programs in Temp, where the installer unpacks its
+          # helper: a script that runs it with Temp moved, and the app as a zip to unpack by hand.
+          Copy-Item windows\installer\Install-TaskBlocks.cmd build\installer\
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "build\installer\TaskBlocks_${v}_x64.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: TaskBlocks-windows-setup
-          path: build/installer/*-setup.exe
+          path: build/installer/
           if-no-files-found: error
       # Item 126: install it, then let the app update itself from a stand-in for GitHub.
       - run: ./tool/update_check.ps1 -Setup (Get-Item build/installer/*-setup.exe).FullName
         shell: pwsh
         timeout-minutes: 10
+      # 1.20.1: the script for a hand install keeps the installer's helper beside it, not in Temp.
+      - name: Install-TaskBlocks.cmd
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          Get-Process task_blocks -ErrorAction SilentlyContinue | Stop-Process -Force
+          $here = Join-Path $env:RUNNER_TEMP 'hand install'
+          New-Item -ItemType Directory -Force $here | Out-Null
+          Copy-Item build\installer\Install-TaskBlocks.cmd, build\installer\*-setup.exe $here
+          $log = Join-Path $env:RUNNER_TEMP 'cmd-install.log'
+          cmd /c "`"$here\Install-TaskBlocks.cmd`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `"/LOG=$log`""
+          if (-not (Test-Path $log)) { throw "FAILED: no install log at $log" }
+          $line = Select-String -Path $log -Pattern 'Created (?:protected )?temporary directory: (.*)' | Select-Object -First 1
+          if (-not $line) { Get-Content $log | Write-Host; throw 'FAILED: the log has no temporary directory line' }
+          $dir = $line.Matches[0].Groups[1].Value
+          $want = Join-Path $here 'tmp\'
+          if (-not $dir.StartsWith($want)) { throw "FAILED: the helper went to $dir" }
+          if (-not (Select-String -Quiet -Path $log -Pattern 'Installation process succeeded')) { throw 'FAILED: the install did not finish' }
+          Write-Host "ok    installed by the script, helper in $dir"
+          Get-Process task_blocks -ErrorAction SilentlyContinue | Stop-Process -Force
 
   # Item 126: every merge into main that passes the tests and the Windows checks becomes a GitHub
   # release v<version> with the installer, which the Windows app finds in Settings. The version is
@@ -123,7 +147,11 @@ jobs:
           # A merge commit has the title of the pull request in its body.
           what=$(git log -1 --format=%b | grep -v '^$' | head -1 || true)
           [ -n "$what" ] || what=$(git log -1 --format=%s)
-          gh release create "v$version" "$file" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Task Blocks $version" --notes "$what"
+          notes=$(printf '%s\n\n%s\n%s\n%s\n' "$what" \
+            "Install or update: run the -setup.exe, or use Update and restart in the app's Settings." \
+            "If Windows blocks the installer, put Install-TaskBlocks.cmd in the same folder as the -setup.exe and run that." \
+            "Or unpack the .zip into a folder of your own and run task_blocks.exe from there.")
+          gh release create "v$version" setup/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Task Blocks $version" --notes "$notes"
 
   # Both Mac jobs run on GitHub's Intel Macs: since November 2026 there are too few Apple silicon
   # ones (macos-latest), and a job that gets none in 15 minutes fails without starting. The apps

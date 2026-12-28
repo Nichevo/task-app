@@ -67,7 +67,8 @@ class Updater extends ChangeNotifier {
   final http.Client _client;
   final DateTime Function() clock;
   /// Starts the installer on its own; gives its process id.
-  final Future<int> Function(String path, List<String> args) startInstaller;
+  /// [environment] is added to the app's own.
+  final Future<int> Function(String path, List<String> args, Map<String, String> environment) startInstaller;
   final Future<bool> Function(int pid) isRunning;
   final Future<void> Function(int pid) stop;
 
@@ -118,7 +119,26 @@ class Updater extends ChangeNotifier {
   bool get busy => progress != null || closing;
 
   File get _file => File('${dir.path}/updates.json');
-  Directory get _folder => Directory('${dir.path}/updates');
+  /// 1.20.1: downloads, the installer's log and its temporary files go in an `updates` folder
+  /// next to the app's exe (for the owner, under D:\TaskBlocks-windows), not among the tasks in
+  /// %APPDATA%. Only if that folder can't be written to does it fall back to the app's data folder.
+  Directory get _folder => _updates ?? _legacy;
+  Directory? _updates;
+  Directory get _legacy => Directory('${dir.path}/updates');
+
+  Future<Directory> _pickFolder() async {
+    if (exePath.isEmpty) return _legacy;
+    final d = Directory('${File(exePath).parent.path}/updates');
+    try {
+      await d.create(recursive: true);
+      final probe = File('${d.path}/.write-test');
+      await probe.writeAsString('');
+      await probe.delete();
+      return d;
+    } catch (_) {
+      return _legacy;
+    }
+  }
 
   Timer? _timer;
 
@@ -142,10 +162,14 @@ class Updater extends ChangeNotifier {
     previous = j['previous'] as String?;
     since = DateTime.tryParse(j['since'] as String? ?? '');
     final last = j['current'] as String?;
-    // Item 126 fix: an update that was started but didn't go through says so.
-    await _checkLastUpdate();
+    _updates = await _pickFolder();
+    // Item 126 fix: an update that was started but didn't go through says so (also one started
+    // by a version that kept its updates folder with the data).
+    await _checkLastUpdate(_folder);
+    if (problem == null && _folder.path != _legacy.path) await _checkLastUpdate(_legacy);
     // An installer left from before (updated, or stopped) is no longer needed.
     await _empty();
+    if (_folder.path != _legacy.path) await _delete(_legacy);
     if (last != current) {
       // A new version (or the first start with this): note both and the time.
       justUpdated = last != null;
@@ -160,12 +184,13 @@ class Updater extends ChangeNotifier {
   File get _log => File('${_folder.path}/install.log');
 
   /// After an update was started: if this isn't the version it was to install, says why.
-  Future<void> _checkLastUpdate() async {
+  Future<void> _checkLastUpdate(Directory folder) async {
     try {
-      if (!await _pending.exists()) return;
-      final to = (jsonDecode(await _pending.readAsString()) as Map)['to'] as String?;
+      final pending = File('${folder.path}/pending.json'), logFile = File('${folder.path}/install.log');
+      if (!await pending.exists()) return;
+      final to = (jsonDecode(await pending.readAsString()) as Map)['to'] as String?;
       if (to == null || compareVersions(current, to) >= 0) return;
-      final log = await _log.exists() ? await _log.readAsString() : '';
+      final log = await logFile.exists() ? await logFile.readAsString() : '';
       problem = 'The update to $to didn\'t go through, so this is still $current. ${installerReason(log)}';
     } catch (e) {
       debugPrint('last update: $e');
@@ -334,6 +359,12 @@ class Updater extends ChangeNotifier {
         saved = false;
       }
       if (!saved) throw const UpdateError('Your tasks couldn\'t be saved, so nothing was installed. The app carries on as it was.');
+      // 1.20.1: the installer unpacks a helper into TMP/TEMP. App Control on the owner's PC blocks
+      // it in the normal Temp folder but allows the app's own updates folder, so it goes there.
+      final tmp = Directory('${_folder.path}/tmp');
+      await tmp.create(recursive: true);
+      var tmpPath = tmp.absolute.path;
+      if (!kIsWeb && Platform.isWindows) tmpPath = tmpPath.replaceAll('/', '\\');
       final int pid;
       try {
         pid = await startInstaller(exe.path, [
@@ -346,7 +377,7 @@ class Updater extends ChangeNotifier {
           '/OLDEXE=$exePath',
           // Replace the copy that runs, wherever it was put (item 126 fix).
           if (exePath.isNotEmpty) '/DIR=${File(exePath).parent.path}',
-        ]);
+        ], {'TMP': tmpPath, 'TEMP': tmpPath});
       } on ProcessException catch (e) {
         throw e.errorCode == blockedByPolicy ? const UpdateError(blockedText) : UpdateError('The installer couldn\'t be started (${e.message.trim()}), so nothing was installed.');
       }
@@ -374,9 +405,11 @@ class Updater extends ChangeNotifier {
     }
   }
 
-  Future<void> _empty() async {
+  Future<void> _empty() => _delete(_folder);
+
+  Future<void> _delete(Directory d) async {
     try {
-      if (await _folder.exists()) await _folder.delete(recursive: true);
+      if (await d.exists()) await d.delete(recursive: true);
     } catch (e) {
       debugPrint('updates folder: $e');
     }
@@ -404,8 +437,8 @@ class Updater extends ChangeNotifier {
   static const blockedText = 'Windows blocked the installer, so nothing was installed and the app carries on as it was. '
       'This is most likely Smart App Control, which stops apps that aren\'t signed.';
 
-  static Future<int> _startDetached(String path, List<String> args) async {
-    final p = await Process.start(path, args, mode: ProcessStartMode.detached);
+  static Future<int> _startDetached(String path, List<String> args, Map<String, String> environment) async {
+    final p = await Process.start(path, args, environment: environment, mode: ProcessStartMode.detached);
     return p.pid;
   }
 
