@@ -9,6 +9,9 @@ class Release {
 }
 
 const releases = [
+  Release('1.20.1', 'December 2026', [
+    'Windows: an update now unpacks the installer\'s helper in the app\'s own updates folder instead of the Windows Temp folder, so App Control rules that block programs in Temp no longer stop it.',
+  ]),
   Release('1.20.0', 'December 2026', [
     'New on a computer: a Work summary, at the bottom of the views in the sidebar. It writes a short report of what you finished, what is in progress, what is late or at risk, what comes next and the time you spent, for this week, last week, this month or the days you pick.',
     'Choose which categories and sections go in, and whether it is written as bullet points or as short paragraphs. The app remembers your choices on this device. A category you make later stays out until you tick it.',

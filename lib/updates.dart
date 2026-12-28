@@ -67,7 +67,8 @@ class Updater extends ChangeNotifier {
   final http.Client _client;
   final DateTime Function() clock;
   /// Starts the installer on its own; gives its process id.
-  final Future<int> Function(String path, List<String> args) startInstaller;
+  /// [environment] is added to the app's own.
+  final Future<int> Function(String path, List<String> args, Map<String, String> environment) startInstaller;
   final Future<bool> Function(int pid) isRunning;
   final Future<void> Function(int pid) stop;
 
@@ -334,6 +335,12 @@ class Updater extends ChangeNotifier {
         saved = false;
       }
       if (!saved) throw const UpdateError('Your tasks couldn\'t be saved, so nothing was installed. The app carries on as it was.');
+      // 1.20.1: the installer unpacks a helper into TMP/TEMP. App Control on the owner's PC blocks
+      // it in the normal Temp folder but allows the app's own updates folder, so it goes there.
+      final tmp = Directory('${_folder.path}/tmp');
+      await tmp.create(recursive: true);
+      var tmpPath = tmp.absolute.path;
+      if (!kIsWeb && Platform.isWindows) tmpPath = tmpPath.replaceAll('/', '\\');
       final int pid;
       try {
         pid = await startInstaller(exe.path, [
@@ -346,7 +353,7 @@ class Updater extends ChangeNotifier {
           '/OLDEXE=$exePath',
           // Replace the copy that runs, wherever it was put (item 126 fix).
           if (exePath.isNotEmpty) '/DIR=${File(exePath).parent.path}',
-        ]);
+        ], {'TMP': tmpPath, 'TEMP': tmpPath});
       } on ProcessException catch (e) {
         throw e.errorCode == blockedByPolicy ? const UpdateError(blockedText) : UpdateError('The installer couldn\'t be started (${e.message.trim()}), so nothing was installed.');
       }
@@ -404,8 +411,8 @@ class Updater extends ChangeNotifier {
   static const blockedText = 'Windows blocked the installer, so nothing was installed and the app carries on as it was. '
       'This is most likely Smart App Control, which stops apps that aren\'t signed.';
 
-  static Future<int> _startDetached(String path, List<String> args) async {
-    final p = await Process.start(path, args, mode: ProcessStartMode.detached);
+  static Future<int> _startDetached(String path, List<String> args, Map<String, String> environment) async {
+    final p = await Process.start(path, args, environment: environment, mode: ProcessStartMode.detached);
     return p.pid;
   }
 

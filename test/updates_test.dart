@@ -89,8 +89,13 @@ void main() {
       installerStartWait: const Duration(milliseconds: 600),
       isRunning: (_) async => true,
       stop: (pid) async => stopped?.add(pid),
-      startInstaller: (p, args) async {
+      startInstaller: (p, args, env) async {
         if (fails != null) throw fails;
+        // 1.20.1: the installer's own temporary files go in the updates folder.
+        final tmp = Directory('${dir.path}/updates/tmp');
+        expect(tmp.existsSync(), isTrue);
+        expect(env, {'TMP': env['TMP'], 'TEMP': env['TMP']});
+        expect(Directory(env['TMP']!).absolute.path.replaceAll('\\', '/'), tmp.absolute.path.replaceAll('\\', '/'));
         starts.add('$p ${args.join(' ')}');
         expect(File(p).readAsBytesSync(), bytes);
         final log = args.firstWhere((a) => a.startsWith('/LOG=')).substring(5);
@@ -121,7 +126,7 @@ void main() {
     expect(starts.single, contains(r' /OLDEXE=C:\Apps\task_blocks.exe'));
     if (Platform.isWindows) expect(starts.single, endsWith(r' /DIR=C:\Apps'));
     expect(Directory('${dir.path}/updates').listSync().map((f) => f.path.split(Platform.pathSeparator).last).toSet(),
-        {'TaskBlocks_1.16.0_x64-setup.exe', 'install.log', 'pending.json'});
+        {'TaskBlocks_1.16.0_x64-setup.exe', 'install.log', 'pending.json', 'tmp'});
 
     // Item 126 fix: the next start is the new version: nothing to say, and the folder is emptied.
     final next = Updater(dir: dir, current: '1.16.0');

@@ -2192,6 +2192,13 @@ locked DLL ("Access is denied", silent mode cancels), and rolled back. `[Install
   earlier install's, else the default) can be opened for writing, up to 60 seconds.
 - No `[InstallDelete]` any more. `tool/update_check.ps1` checks `data\flutter_assets` after an update.
 
+#### Item 126 fix 3 (version 1.20.1): the installer's helper outside Temp
+
+App Control on the owner's PC blocks the helper an Inno Setup installer unpacks (`is-*.tmp\*.tmp`)
+in the normal Temp folder, but allows the app's own updates folder. The update now makes
+`updates\tmp` and starts the installer with `TMP` and `TEMP` pointing there (owner's request).
+The folder goes with the rest of `updates` on the next start.
+
 ### 127: more than one month on the computer calendar, with light lines (version 1.15.3)
 
 The owner found the Windows calendar showed one small month in a big window and was hard to read.

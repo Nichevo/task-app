@@ -73,6 +73,16 @@ try {
   Wait-For 'the app runs' { (Running).Count -eq 1 } 30
   Wait-For 'the app saved a backup before updating' { @(Get-ChildItem (Join-Path $data 'backups') -Filter '*-before-9.9.9.json' -ErrorAction SilentlyContinue).Count -eq 1 } 90
   Wait-For 'the app closed by itself' { $first.HasExited } 30
+  # 1.20.1: the installer's helper is unpacked in the app's updates folder, not Temp.
+  $log = Join-Path $data 'updates\install.log'
+  $line = try { Select-String -Path $log -Pattern 'Created temporary directory: (.*)' | Select-Object -First 1 } catch { $null }
+  if ($line) {
+    $tmpDir = $line.Matches[0].Groups[1].Value
+    if ($tmpDir -notlike "$data\updates\tmp\*") { throw "FAILED: the installer unpacked into $tmpDir" }
+    Write-Host "ok    the installer unpacked into the updates folder ($tmpDir)"
+  } else {
+    Write-Host 'info  the install log was gone before it could be read'
+  }
   Wait-For 'the installer ran' { (Get-ItemProperty $uninstall).DisplayVersion -eq $version } 90
   Wait-For 'the app opened again by itself' { @(Running | Where-Object Id -ne $first.Id).Count -eq 1 } 60
   if ((Get-Item $installed).LastWriteTimeUtc -ne $before) { throw 'FAILED: the copy that ran was not replaced' }
